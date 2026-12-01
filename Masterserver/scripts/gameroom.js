@@ -727,7 +727,7 @@ exports.startSession = function (roomObject) {
     var cvarPlLerpMethod = Math.floor(Math.random() * 2);
 
     elementVariables.c("item", { key: "cvar:net_enable_optimized_sessions", value: cvarNetEnableOptimizedSessions });
-    elementVariables.c("item", { key: "cvar:pl_lerpMethod", value: cvarPlLerpMethod });
+    //elementVariables.c("item", { key: "cvar:pl_lerpMethod", value: cvarPlLerpMethod });
     //elementVariables.c("item", { key: "cvar:sv_boost_rates", value: "1" });
 
     if (roomObject.room_type == 2 || roomObject.room_type == 4 || roomObject.room_type == 8 || roomObject.room_type == 32) {
