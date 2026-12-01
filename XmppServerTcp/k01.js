@@ -110,8 +110,9 @@ exports.module = function (connection, stanza) {
 function handlerQueryAccount(connection, stanza) {
 	var login = stanza.children[0].children[0].attrs.login;
 	var password = stanza.children[0].children[0].attrs.password;
-
-	if (login != connection.username || password != connection.version + "~" + connection.password) {
+	var expectedPassword = connection.version ? (connection.version + "~" + connection.password) : connection.password;
+	
+	if (login != connection.username || password != expectedPassword) {
 		var elementIq = new Element('iq', { "from": stanza.attrs.to, "to": stanza.attrs.from, "id": stanza.attrs.id, type: 'result' });
 		elementIq.c('query', { xmlns: 'urn:cryonline:k01' }).c(stanza.children[0].children[0].name, stanza.children[0].children[0].attrs);
 		elementIq.c('error', { type: 'continue', code: "8", custom_code: "1" }).c('internal-server-error', { xmlns: 'urn:ietf:params:xml:ns:xmpp-stanzas' }).up().c('text', { xmlns: 'urn:ietf:params:xml:ns:xmpp-stanzas', "xml:lang": 'en' }).t('Custom query error');
