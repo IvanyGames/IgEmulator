@@ -111,31 +111,33 @@ exports.module = function (stanza) {
 				}
 
 				scriptClan.getClanInfo(clan_name, function (elementClanInfo) {
-
-					global.xmppClient.response(stanza, new ltxElement("clan_create", {description:description, clan_name:clan_name}));
-
-					if (elementClanInfo) {
-						global.xmppClient.request(stanza.attrs.from, elementClanInfo)
-					}
-
-					/*
-					if (!elementClanInfo) {
-						//console.log("[" + stanza.attrs.from + "][ClanCreate]:Failed to get clan");
-					}
-
-					//console.log("[" + stanza.attrs.from + "][ClanCreate]:Ok");
-					profileObject.clan_name = clan_name;
-
-					var roomObject = profileObject.room_object;
-
-					if (roomObject) {
-						var playerObject = profileObject.room_player_object;
-						playerObject.clanName = clan_name;
-						roomObject.core.revision++;
-					}
-					elementClanInfo.name = "clan_create";
-					global.xmppClient.response(stanza, elementClanInfo);
-					*/
+				
+				    if (!elementClanInfo) {
+				        global.xmppClient.responseError(stanza, {
+				            type: 'continue',
+				            code: '8',
+				            custom_code: '11'
+				        });
+				        return;
+				    }
+				
+				    profileObject.clan_name = clan_name;
+				
+				    var roomObject = profileObject.room_object;
+				
+				    if (roomObject) {
+				        var playerObject = profileObject.room_player_object;
+				
+				        if (playerObject) {
+				            playerObject.clanName = clan_name;
+				        }
+				
+				        roomObject.core.revision++;
+				    }
+				
+				    elementClanInfo.name = "clan_create";
+				
+				    global.xmppClient.response(stanza, elementClanInfo);
 				});
 
 			});
