@@ -30,7 +30,10 @@ exports.init = function () {
     }, 10000)
 }
 
+let saving = false;
 exports.saveProfiles = function () {
+    if (saving) return;
+    saving = true;
 
     console.time("[Timers]:SaveProfiles");
 
@@ -50,6 +53,7 @@ exports.saveProfiles = function () {
             });
         } else {
             //console.log("AllProfilesSaved");
+            saving = false;
             console.timeEnd("[Timers]:SaveProfiles");
         }
     }
@@ -60,6 +64,10 @@ exports.updateGameroomsBrowserCache = function () {
 
     var curTime = new Date().getTime();
 
+    const signature = JSON.stringify(global.gamerooms.map(room => [room.room_id, room.core.revision, room.custom_params.revision, room.mission.revision, room.session.revision, room.room_master.revision]));
+    const latest = global.roomBrowserCacheArr[global.roomBrowserCacheArr.length - 1];
+    if (signature === exports.browserSignature && latest && curTime - latest.cacheTime < 5000) return;
+    exports.browserSignature = signature;
     var roomBrowserCacheArrNew = [];
 
     for (var i = 0; i < global.roomBrowserCacheArr.length; i++) {

@@ -231,18 +231,27 @@ function handlerQueryGetMasterServers(connection, stanza) {
 }
 
 function handlerQueryCreateProfile(connection, stanza) {
+    const resource = stanza.children[0].children[0].attrs.resource;
+    if (!global.masterserversArr.some(ms => ms.info.resource === resource && (!connection.version || ms.info.version === connection.version))) return;
+
 	stanza.attrs.to = "masterserver@" + connection.host + "/" + stanza.children[0].children[0].attrs.resource;
 	delete stanza.children[0].children[0].attrs.resource;
 	moduleStanza.module(connection, stanza);
 }
 
 function handlerQueryJoinChannel(connection, stanza) {
+    const resource = stanza.children[0].children[0].attrs.resource;
+    if (!global.masterserversArr.some(ms => ms.info.resource === resource && (!connection.version || ms.info.version === connection.version))) return;
+
 	stanza.attrs.to = "masterserver@" + connection.host + "/" + stanza.children[0].children[0].attrs.resource;
 	delete stanza.children[0].children[0].attrs.resource;
 	moduleStanza.module(connection, stanza);
 }
 
 function handlerQuerySwitchChannel(connection, stanza) {
+    const resource = stanza.children[0].children[0].attrs.resource;
+    if (!global.masterserversArr.some(ms => ms.info.resource === resource && (!connection.version || ms.info.version === connection.version))) return;
+
 	stanza.attrs.to = "masterserver@" + connection.host + "/" + stanza.children[0].children[0].attrs.resource;
 	delete stanza.children[0].children[0].attrs.resource;
 	moduleStanza.module(connection, stanza);
@@ -401,6 +410,8 @@ function handlerXmppKick(connection, stanza) {
 }
 
 function handlerGameroomQuickplayBackend(connection, stanza) {
+    if (connection.listenerType !== 0 || connection.username !== "masterserver" || !connection.isAuthorized) return;
+    global.quickplayObjectsArr = global.quickplayObjectsArr.filter(x => x.expiresAt > Date.now());
 
 	var room_type = stanza.children[0].children[0].attrs.room_type;
 	var game_mode = stanza.children[0].children[0].attrs.game_mode;
@@ -411,7 +422,7 @@ function handlerGameroomQuickplayBackend(connection, stanza) {
 	var uid = stanza.children[0].children[0].attrs.uid;
 	var username = stanza.children[0].children[0].attrs.username;
 
-	var quickplayObject = { uid: uid, room_type: room_type, game_mode: game_mode, mission_id: mission_id, username: username };
+	var quickplayObject = { expiresAt: Date.now() + 120000, uid: uid, room_type: room_type, game_mode: game_mode, mission_id: mission_id, username: username };
 
 	var connectionClient = global.connectionsOnline[quickplayObject.username + "@" + connection.host + "/GameClient"];
 
@@ -425,12 +436,16 @@ function handlerGameroomQuickplayBackend(connection, stanza) {
 	connectionClient.send(String(elementIq));
 	componentQueryId++;
 
-	global.quickplayObjectsArr.push(quickplayObject);
+	global.quickplayObjectsArr = global.quickplayObjectsArr.filter(x => x.username !== username);
+    if (global.quickplayObjectsArr.length >= 10000) return;
+    global.quickplayObjectsArr.push(quickplayObject);
 
 	console.log("[Quickplay] Start '" + quickplayObject.username + "'");
 }
 
 function handlerGameroomQuickplayCancelBackend(connection, stanza) {
+    if (connection.listenerType !== 0 || connection.username !== "masterserver" || !connection.isAuthorized) return;
+    global.quickplayObjectsArr = global.quickplayObjectsArr.filter(x => x.expiresAt > Date.now());
 
 	var username = stanza.children[0].children[0].attrs.username;
 

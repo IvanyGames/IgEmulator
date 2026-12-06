@@ -2,5 +2,10 @@ node_modules/
 MongoDb/
 NodeJs/
 Startup/*
-package-lock.json
 !.gitkeep
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+/XmppServerTcp/cert.crt

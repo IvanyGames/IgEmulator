@@ -12,17 +12,16 @@ function kickByHwBan(username) {
 }
 
 function profileAddAuthEvent(id, username, hw_id) {
-	global.db.warface.profiles.findOneAndUpdate({ _id: id }, { "$push": { authorization_events: [hw_id, Math.round(new Date().getTime() / 1000.0)] } }, { projection: { "_id": 1 } }, function (err, dbUpdate) {
+	global.db.warface.profiles.findOneAndUpdate({ _id: id }, { "$push": { authorization_events: {$each: [[hw_id, Math.round(Date.now() / 1000)]], $slice: -100} } }, { projection: { "_id": 1 } }, function (err, dbUpdate) {
 		//console.log("["+id+"][JoinChannel]:ProfileAddAuthEvent OK");
-		global.db.warface.hwban.findOne({ _id: hw_id }, function (errHwBan, resultHwban) {
-			if (resultHwban) {
-				setTimeout(kickByHwBan, 30000, username);
-			}
-		});
+
 	});
 }
 
 exports.module = function (stanza) {
+    if (stanza.children[0].children[0].name === 'switch_channel' && global.users.jid[stanza.attrs.from]) {
+        return require('./channel_logout').module(stanza, false, () => exports.module(stanza));
+    }
 	console.time("join_channel_full");
 
 	var version = stanza.children[0].children[0].attrs.version;
@@ -38,12 +37,15 @@ exports.module = function (stanza) {
 
 	var queryName = stanza.children[0].children[0].name;
 
-	if ((queryName == "join_channel" || queryName == "create_profile") && (Number.isNaN(hw_id) || !Number.isSafeInteger(hw_id) || hw_id < 0 || hw_id > 2147483647)) {
+	if ((queryName == "join_channel" || queryName == "create_profile") && (Number.isNaN(hw_id) || !Number.isSafeInteger(hw_id) || hw_id <= 0 || hw_id > 2147483647)) {
 		//console.log("["+stanza.attrs.from+"][JoinChannel]:Uncorrect Hwid");
 		//global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "13" });
 		//return;
-		hw_id = 0;
+		global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '13'});
+        return;
 	}
+
+    if ((queryName === 'join_channel' || queryName === 'create_profile') && require('../../Security/hardware').check(stanza, hw_id, exports.module)) return;
 
 	//Проверка версии игры
 	if (version && global.startupParams.ver && version != global.startupParams.ver) {
@@ -133,6 +135,7 @@ exports.module = function (stanza) {
 			"clan_name": resultProfile.clan_name,
 			"head": resultProfile.head,
 			"items": resultProfile.items,
+            "last_item_id": resultProfile.last_item_id || 0,
 			"expired_items": resultProfile.expired_items,
 			"missions_unlocked": resultProfile.missions_unlocked,
 			"tutorial_passed": resultProfile.tutorial_passed,

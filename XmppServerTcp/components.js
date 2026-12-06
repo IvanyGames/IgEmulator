@@ -1,3 +1,4 @@
+const security = require('../Security/security');
 var socket = require('./socket')
 var xmppStanza = require('./stanza')
 var crypto = require('crypto')
@@ -20,7 +21,8 @@ exports.create = function (listenerId, listenerHost, listenerPort, listenerDomai
 
 				if (attrs["xmlns:stream"] == "http://etherx.jabber.org/streams") {
 					if (connection.isPlainStreamStarted == false) {
-						connection.streamid = String(listenerQueryId);
+						if (!security.hasOwn(global.config.componentsInfo, attrs.to)) return connection.sendEnd("");
+                        connection.streamid = crypto.randomBytes(24).toString('hex');
 						connection.username = attrs.to;
 						listenerQueryId++;
 						connection.isPlainStreamStarted = true;
@@ -44,8 +46,8 @@ exports.create = function (listenerId, listenerHost, listenerPort, listenerDomai
 					} else if (connection.isAuthProcessStarted == false && stanza.name == "handshake") {
 						connection.isAuthProcessStarted = true;
 
-						var conmponentInfo = global.config.componentsInfo[connection.username];
-						if (conmponentInfo != null && crypto.createHash("sha1").update(connection.streamid + conmponentInfo, "binary").digest("hex") == stanza.getText()) {
+						var conmponentInfo = security.hasOwn(global.config.componentsInfo, connection.username) ? global.config.componentsInfo[connection.username] : null;
+						if (typeof conmponentInfo === 'string' && conmponentInfo.length >= 32 && !global.connectionsOnline[connection.username] && crypto.createHash("sha1").update(connection.streamid + conmponentInfo, "binary").digest("hex") == stanza.getText()) {
 
 							connection.jid = connection.username;
 							connection.isOnline = true;

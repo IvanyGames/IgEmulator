@@ -1,3 +1,5 @@
+const security = require('../Security/security');
+const allowPm = security.rateLimiter(10, 10000);
 var mongoClient = require("mongodb").MongoClient;
 var xmppNodeComponent = require('node-xmpp-component');
 
@@ -16,6 +18,7 @@ if (global.startupParams.config) {
 }
 
 var config = require(configPath);
+config.component.password = require('../Security/security').secret('IG_WFC_SECRET');
 
 var db;
 
@@ -100,6 +103,12 @@ function loadXmppConnection() {
 	var xmppComponent = new xmppNodeComponent(config.component);
 
 	xmppComponent.on('stanza', function (stanza) {
+        try { security.assertTree(stanza); } catch (_) { return; }
+        if (stanza.name !== 'iq' || stanza.attrs.type !== 'get') return;
+        if (!/^[A-Za-z0-9_-]+@[^/]+\/GameClient$/.test(stanza.attrs.from || '') || !allowPm(stanza.attrs.from)) return;
+        const body = stanza.children[0]?.children[0];
+        if (!body || !body.attrs || typeof body.attrs.nick !== 'string' || body.attrs.nick.length > 16 || Buffer.byteLength(String(body)) > 4096) return;
+
 		//console.log('[Component]:Stanza')
 		//console.log(stanza+"")
 		switch (stanza.attrs.type) {
@@ -129,7 +138,7 @@ function loadXmppConnection() {
 																		return;
 																	}
 
-																	db.warface.profiles.findOne({ nick: stanza.children[0].children[0].attrs.nick }, { projection: { "username": 1 } }, function (errProfile, resultProfile) {
+																	db.warface.profiles.findOne({ nick: stanza.children[0].children[0].attrs.nick }, { projection: { "username": 1, "status": 1, "persistent_settings": 1 } }, function (errProfile, resultProfile) {
 
 																		if (errProfile) {
 																			console.log("[" + stanza.attrs.from + "][Message]:Failed to getting target data from the database");
@@ -141,7 +150,9 @@ function loadXmppConnection() {
 																			return;
 																		}
 
-																		stanza.children[0].children[0].attrs.from = resultProfileSender.nick;
+																		if (resultProfile.status === 0 || resultProfile.persistent_settings?.chat?.dnd === '1') return;
+                                                                    stanza.attrs.from = config.component.jid;
+                                                                    stanza.children[0].children[0].attrs.from = resultProfileSender.nick;
 																		stanza.attrs.to = resultProfile.username + "@warface/GameClient";
 																		xmppComponent.send(stanza);
 

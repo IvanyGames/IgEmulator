@@ -312,7 +312,7 @@ exports.module = function (stanza) {
 
             for (var i = 0; i < profileObject.items.length; i++) {
                 var itemObject = profileObject.items[i];
-                if (itemObject.seconds_left != 0) {
+                if (itemObject.seconds_left > 0 && itemObject.expiration_time_utc > Math.floor(Date.now() / 1000)) {
                     var specialItemInfo = global.resources.items.data[global.resources.items.data.findIndex(function (x) { return x.isShopItem == true && x.name == itemObject.name; })];
                     if (specialItemInfo && specialItemInfo.itemType == "booster") {
                         profileBoostMulVp += specialItemInfo.boosterInfo.vpBoost;

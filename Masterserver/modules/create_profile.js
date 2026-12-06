@@ -87,12 +87,15 @@ exports.module = function (stanza) {
 
 	var username = stanza.attrs.from.split("@")[0];
 
-	if (Number.isNaN(hw_id) || !Number.isSafeInteger(hw_id) || hw_id < 0 || hw_id > 2147483647) {
+	if (Number.isNaN(hw_id) || !Number.isSafeInteger(hw_id) || hw_id <= 0 || hw_id > 2147483647) {
 		//console.log("["+stanza.attrs.from+"][CreateProfile]:Uncorrect Hwid");
 		//global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "13" });
 		//return;
-		hw_id = 0;
+		global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '13'});
+        return;
 	}
+
+    if (require('../../Security/hardware').check(stanza, hw_id, exports.module)) return;
 
 	//Проверка версии игры
 	if (version && global.startupParams.ver && version != global.startupParams.ver) {
@@ -127,14 +130,9 @@ exports.module = function (stanza) {
 	//Проверка на мат
 	//TODO
 
-	/*
-	//Проверка наличия головы в списке предметов
-	if (global.resources.items.data[global.resources.items.data.findIndex(function (x) { return x.name == head; })]) {
-		//console.log("["+stanza.attrs.from+"][CreateProfile]:Incorrect head");
-		global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "9" });
-		return;
-	}
-	*/
+    if (typeof head !== 'string' || !global.resources.items.data.some(item => item.name === head && /^(?:default_)?head[_.]/i.test(item.name))) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '9'}); return;
+    }
 
 	сreateProfile({
 		"username": username,

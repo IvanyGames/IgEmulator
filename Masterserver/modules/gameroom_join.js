@@ -32,7 +32,7 @@ exports.module = function (stanza) {
 	var inviteIndex = roomObject.invited.indexOf(stanza.attrs.from);
 
 	if (inviteIndex != -1) {
-		roomObject.invited.slice(inviteIndex, inviteIndex);
+		roomObject.invited.splice(inviteIndex, 1);
 	}
 
 	if (roomObject.core.private == 1 && inviteIndex == -1) {
@@ -55,7 +55,7 @@ exports.module = function (stanza) {
 		return;
 	}
 
-	if (roomObject.core.players.length == roomObject.custom_params.max_players) {
+	if (!Number.isSafeInteger(roomObject.custom_params.max_players) || roomObject.custom_params.max_players < 1 || roomObject.core.players.length >= roomObject.custom_params.max_players) {
 		//console.log("[" + stanza.attrs.from + "][GameroomJoin]:The room is full, connection is not possible");
 		global.xmppClient.responseError(stanza, { type: 'continue', code: '8', custom_code: '4' });
 		return;

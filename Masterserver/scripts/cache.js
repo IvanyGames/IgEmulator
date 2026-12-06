@@ -2,7 +2,7 @@ var ltx = require("ltx");
 var scriptGameroom = require('./gameroom.js');
 
 exports.init = function (callBackInit) {
-	global.cache = {};
+	global.cache = Object.create(null);
 
 	var cacheIsFirstUpdate = true;
 
@@ -60,10 +60,10 @@ exports.init = function (callBackInit) {
 		});
 	}
 
-	global.CacheQuickAccess = {};
+	global.CacheQuickAccess = Object.create(null);
 
 	function cacheHandlerShop(cacheData, callback) {
-		global.CacheQuickAccess.shopOffersObject = { id: {} };
+		global.CacheQuickAccess.shopOffersObject = { id: Object.create(null) };
 		for (var i = 0; cacheData.data.length > i; i++) {
 			global.CacheQuickAccess.shopOffersObject.id[cacheData.data[i].id] = cacheData.data[i];
 		}
@@ -88,7 +88,7 @@ exports.init = function (callBackInit) {
 	}
 
 	function cacheMissionsPvE(cacheData, callback) {
-		global.CacheQuickAccess.missionsPvE = { uid: {}, ltxCached: new ltx.Element("missions_get_list", { hash: cacheData.hash, content_hash: cacheData.hash }), hash: cacheData.hash };
+		global.CacheQuickAccess.missionsPvE = { uid: Object.create(null), ltxCached: new ltx.Element("missions_get_list", { hash: cacheData.hash, content_hash: cacheData.hash }), hash: cacheData.hash };
 		for (var i = 0; cacheData.data.length > i; i++) {
 			var parsedData = ltx.parse(cacheData.data[i]);
 			global.CacheQuickAccess.missionsPvE.uid[parsedData.attrs.uid] = parsedData;
@@ -131,7 +131,7 @@ exports.init = function (callBackInit) {
 			arr.sort((a, b) => a.stats[id_stat] > b.stats[id_stat] ? -1 : 1);
 		}
 
-		var performanceJson = {};
+		var performanceJson = Object.create(null);
 
 		for (var i = 0; i < cacheData.data.length; i++) {
 

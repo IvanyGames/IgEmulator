@@ -8,111 +8,35 @@ var mechanismsClient = {
 	"PLAIN": mechanismPlainAuth
 };
 
+const security = require('../Security/security');
+const allowAuth = security.rateLimiter(10, 60000);
 function mechanismPlainAuth(connection, stanza) {
-	var b64Data = stanza.getText();
-	if (b64Data != null) {
-		var authData = String(Buffer.from(b64Data, 'base64'));
-		var authDataArr = authData.split("\x00");
-		var authLogin = authDataArr[1];
-		//var authPassword = authDataArr[2];
-
-		var authPassword;
-		var authVersion;
-
-		var authPasswordSplited = authDataArr[2].split("~");
-
-		if (authPasswordSplited.length == 2) {
-			authVersion = authPasswordSplited[0];
-			authPassword = authPasswordSplited[1];
-		} else {
-			authPassword = authDataArr[2];
-		}
-
-		console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Info]:AuthInfo login:" + authLogin + " password:" + authPassword);
-		if (authLogin != null && authPassword != null) {
-			var accountData = null;
-			var isUseToken = false;
-			var isUseActiveToken = false;
-
-			var userOnlineConnection;
-			if (global.config.authByActiveTokenEnable == true) {
-				userOnlineConnection = global.connectionsOnline[authLogin + "@" + connection.host + "/GameClient"];
-			}
-			//Поиск активного токена
-			if (userOnlineConnection != null && userOnlineConnection.isOnline == true && userOnlineConnection.byActiveToken == false && authLogin + "#" + userOnlineConnection.active_token == authPassword) {
-				accountData = { password: authLogin + "#" + userOnlineConnection.active_token, allowBindCustomResource: false, admin: false, error: null };
-				isUseActiveToken = true;
-				console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Info]:Auth by ActiveToken");
-			} else if (accountData == null && global.config.localAccounts[authLogin] != null) {//Поиск в статичных аккаунтах
-				accountData = global.config.localAccounts[authLogin];
-				console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Info]:Auth by LocalAccount");
-			} else if (global.clientTokens[authLogin] != null) {//Поиск во временных токенах
-				accountData = global.clientTokens[authLogin];
-				isUseToken = true;
-				console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Info]:Auth by Token");
-			}
-
-			//Разрешение авторизации под любым логином или паролем.Использовать только для отладки!!!
-			if (global.config.authAllowAnyone == true && accountData == null) {
-				accountData = { password: authPassword, allowBindCustomResource: false, admin: false, error: null };
-			}
-
-			if (accountData != null) {
-				console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Info]:AuthInfoAccount login:" + authLogin + " password:" + accountData.password);
-			}
-
-			if (accountData != null && (accountData.password == authPassword || accountData.password + "{:B:}trunk" == authPassword)) {
-				if (!accountData.allowAuthorizationFromListenersId || accountData.allowAuthorizationFromListenersId.indexOf(connection.listenerId) != -1) {
-					if (accountData.error == null) {
-						connection.username = authLogin;
-						connection.password = authPassword;
-						connection.version = authVersion;
-						if (accountData.allowBindCustomResource == true) {
-							connection.isAllowBindCustomResource = true;
-						}
-						if (accountData.admin == true) {
-							connection.isAdmin = true;
-						}
-						connection.isAuthorized = true;
-						connection.jid = connection.username + "@" + connection.host;//???
-
-						//Генерация активного токена, если авторизация была произведена не по активному токену
-						if (isUseActiveToken == true) {
-							connection.byActiveToken = true;
-							connection.active_token = " ";
-						} else {
-							connection.byActiveToken = false;
-							var aTokenL = authLogin + "_" + new Date().getTime();
-							connection.active_token = "$WF_" + aTokenL + "_" + crypto.createHash('md5').update(aTokenL + "_" + authPassword).digest("hex");
-						}
-						connection.send("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>");
-					} else {
-						console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:Account banned");
-						connection.sendEnd("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><warface-failure>&lt;error&gt;&lt;code&gt;" + accountData.error.code + "&lt;/code&gt;&lt;message&gt;" + accountData.error.message + "&lt;/message&gt;&lt;unbantime&gt;" + accountData.error.unbantime + "&lt;/unbantime&gt;&lt;/error&gt;</warface-failure></failure>");
-					}
-
-					//Очистка таймера, удаление токена
-					if (isUseToken == true) {
-						clearTimeout(accountData.timer);
-						delete global.clientTokens[authLogin];
-					}
-				} else {
-					console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:Authorization from listener '" + connection.listenerId + "' not allowed for account '" + authLogin + "'");
-					connection.sendEnd("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>");
-				}
-			} else {
-				console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:Incorrect account or password");
-				connection.sendEnd("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>");
-			}
-
-		} else {
-			console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:Incorrect auth base64 data");
-			connection.sendEnd("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><incorrect-encoding/></failure>");
-		}
-	} else {
-		console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:No base64 data");
-		connection.sendEnd("<stream:error><xml-not-well-formed xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>");
-	}
+ const reject = () => connection.sendEnd("<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>");
+ if (connection.isAuthorized || !allowAuth(security.normalizeIp(connection.ip))) return reject();
+ const encoded = stanza.getText();
+ if (typeof encoded !== 'string' || encoded.length > 4096 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) return reject();
+ const fields = Buffer.from(encoded, 'base64').toString('utf8').split('\x00');
+ if (fields.length !== 3 || (fields[0] && fields[0] !== fields[1])) return reject();
+ const authLogin = fields[1]; const parts = fields[2].split('~');
+ if (!/^[A-Za-z0-9_-]{1,64}$/.test(authLogin) || !security.safeKey(authLogin) || parts.length > 2) return reject();
+ const authVersion = parts.length === 2 ? parts[0] : undefined;
+ const authPassword = parts[parts.length - 1];
+ if (!authPassword || (parts.length === 2 && !/^[A-Za-z0-9_.-]{1,64}$/.test(authVersion))) return reject();
+ let accountData, isUseToken = false;
+ if (security.hasOwn(global.config.localAccounts, authLogin)) accountData = global.config.localAccounts[authLogin];
+ else if (security.hasOwn(global.clientTokens, authLogin)) { accountData = global.clientTokens[authLogin]; isUseToken = true; }
+ if (!accountData || typeof accountData.password !== 'string' ||
+   !(security.equalSecret(accountData.password, authPassword) || security.equalSecret(accountData.password + '{:B:}trunk', authPassword))) return reject();
+ if (accountData.allowAuthorizationFromListenersId && !accountData.allowAuthorizationFromListenersId.includes(connection.listenerId)) return reject();
+ if (isUseToken && (accountData.expiresAt <= Date.now() || !accountData.ip || security.normalizeIp(connection.ip) !== accountData.ip)) return reject();
+ if (isUseToken) { clearTimeout(accountData.timer); delete global.clientTokens[authLogin]; }
+ if (accountData.error) return reject();
+ connection.username = authLogin; connection.password = authPassword; connection.version = authVersion;
+ connection.isAllowBindCustomResource = accountData.allowBindCustomResource === true;
+ connection.isAdmin = accountData.admin === true; connection.isAuthorized = true; connection.byActiveToken = false;
+ connection.jid = authLogin + '@' + connection.host;
+ connection.active_token = crypto.randomBytes(32).toString('hex');
+ connection.send("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>");
 }
 
 exports.create = function (listenerId, listenerHost, listenerPort, listenerDomain, listenerTlsUse, listenerTlsRequire, listenerTlsKey, listenerTlsCert, listenerSocketSpeedLimit) {
@@ -197,7 +121,8 @@ exports.create = function (listenerId, listenerHost, listenerPort, listenerDomai
 							if (global.connectionsOnline[connection.jid] != null) {
 								var remoteConnection = global.connectionsOnline[connection.jid];
 								console.log("[" + remoteConnection.listenerType + "][" + remoteConnection.listenerId + "][" + remoteConnection.ip + ":" + remoteConnection.port + "][" + remoteConnection.jid + "][Error]:Conflict");
-								global.connectionsOnline[connection.jid].sendEnd("<stream:error><conflict xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>");
+								connection.sendEnd("<stream:error><conflict xmlns='urn:ietf:params:xml:ns:xmpp-streams'/></stream:error>");
+                                return;
 							}
 
 							global.connectionsOnline[connection.jid] = connection;
@@ -227,7 +152,8 @@ exports.create = function (listenerId, listenerHost, listenerPort, listenerDomai
 								resourceToSet = "GameClient";
 							}
 
-							connection.jid = connection.username + "@" + connection.host + "/" + resourceToSet;//???
+							if (!/^[A-Za-z0-9_.-]{1,128}$/.test(resourceToSet) || !security.safeKey(resourceToSet)) return connection.sendEnd("");
+                            connection.jid = connection.username + "@" + connection.host + "/" + resourceToSet;//???
 
 							connection.isBinded = true;
 
@@ -238,7 +164,7 @@ exports.create = function (listenerId, listenerHost, listenerPort, listenerDomai
 						} else if (stanza.name == "auth" && connection.isAuthProcessStarted == false && (connection.isTlsStarted == false || connection.isTwoStreamStarted == true)) {
 							connection.isAuthProcessStarted = true;
 
-							if (stanza.attrs.mechanism != null && mechanismsClient[stanza.attrs.mechanism] != null) {
+							if (stanza.attrs.mechanism != null && security.hasOwn(mechanismsClient, stanza.attrs.mechanism)) {
 								mechanismsClient[stanza.attrs.mechanism](connection, stanza);
 							} else {
 								console.log("[" + connection.listenerType + "][" + connection.listenerId + "][" + connection.ip + ":" + connection.port + "][" + connection.jid + "][Error]:Invalid sasl mechanism");

@@ -1,8 +1,10 @@
+const allowInvite = require('../../Security/security').rateLimiter(5, 60000);
 var ltxElement = require('ltx').Element
 var scriptGameroom = require('../scripts/gameroom.js');
 var scriptTools = require('../scripts/tools.js');
 
 exports.module = function (stanza) {
+    if (!allowInvite(stanza.attrs.from) || global.arrRoomInvitations.length >= 10000) return;
 
     var profileObject = global.users.jid[stanza.attrs.from];
 
@@ -166,6 +168,7 @@ exports.module = function (stanza) {
         }
 
         if (roomObject.invited.indexOf(resultProfile.username + "@" + global.config.masterserver.domain + "/GameClient") == -1) {
+            if (roomObject.invited.length >= 200) return;
             roomObject.invited.push(resultProfile.username + "@" + global.config.masterserver.domain + "/GameClient");
         }
 
@@ -180,7 +183,8 @@ exports.module = function (stanza) {
 
         var request_id = global.xmppClient.request(resultProfile.username + "@" + global.config.masterserver.domain + "/GameClient", elementInvitationRequest);
 
-        global.arrRoomInvitations.push({ ticket: set_ticket, token: request_id, targetNick: nickname, targetUsername: resultProfile.username, isFollow: is_follow, senderJid: stanza.attrs.from, timerObject: setTimeout(expireTicket, 60000, set_ticket) });
+        if (global.arrRoomInvitations.length >= 10000) return;
+        global.arrRoomInvitations.push({ roomObject, ticket: set_ticket, token: request_id, targetNick: nickname, targetUsername: resultProfile.username, isFollow: is_follow, senderJid: stanza.attrs.from, timerObject: setTimeout(expireTicket, 60000, set_ticket) });
     });
 }
 
@@ -194,6 +198,10 @@ function expireTicket(ticket) {
     }
 
     var objectRoomInvitation = global.arrRoomInvitations[indexRoomInvitation];
+    if (objectRoomInvitation.roomObject) {
+        const jid = objectRoomInvitation.targetUsername + '@' + global.config.masterserver.domain + '/GameClient';
+        objectRoomInvitation.roomObject.invited = objectRoomInvitation.roomObject.invited.filter(value => value !== jid);
+    }
 
     //console.log("[InvitationSend][ExpireTicket]:Ticket '" + ticket + "' is expire");
     global.xmppClient.request(objectRoomInvitation.senderJid, new ltxElement("invitation_result", { result: 9, user: objectRoomInvitation.targetNick, is_follow: objectRoomInvitation.isFollow, user_id: objectRoomInvitation.targetUsername }));

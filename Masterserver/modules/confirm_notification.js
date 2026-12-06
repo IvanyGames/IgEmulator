@@ -4,112 +4,47 @@ var scriptProfile = require('../scripts/profile.js')
 var scriptClan = require('../scripts/clan.js')
 
 exports.module = function (stanza) {
-
-    var profileObject = global.users.jid[stanza.attrs.from];
-
-    if (!profileObject) {
-        //console.log("[" + stanza.attrs.from + "][ConfirmNotification]:Profile not found");
-        global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "3" });
-        return;
+    const profile = global.users.jid[stanza.attrs.from];
+    if (!profile) return global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '3'});
+    const requested = stanza.children[0].children[0].getChildren('notif');
+    if (requested.length > 100) return global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+    const confirmations = new Map();
+    for (const notif of requested) {
+        const id = Number(notif.attrs.id), confirmation = notif.getChild('confirmation');
+        if (Number.isSafeInteger(id) && id >= 0) confirmations.set(id, confirmation ? confirmation.attrs : {});
     }
-
-    var elementNotifs = stanza.children[0].children[0].getChildren("notif");
-
-    //Формирование массива id уведомлений, из пакета от клиента
-    var notifIdsArr = [];
-    var notifIdsObjArr = [];
-    for (var i = 0; i < elementNotifs.length; i++) {
-        var notifInfo = elementNotifs[i];
-        var notifId = Number(notifInfo.attrs.id);
-        if (Number.isNaN(notifId)) {
-            continue;
+    const nonce = require('node:crypto').randomBytes(16).toString('hex');
+    const profiles = global.db.warface.profiles;
+    profiles.findOneAndUpdate({username: profile.username, $or: [{notification_lock: {$exists: false}}, {'notification_lock.until': {$lt: Date.now()}}]}, {$set: {notification_lock: {nonce, until: Date.now() + 30000}}}, {projection: {notifications: 1}}, (error, result) => {
+        if (error || !result?.value) return global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+        const notifications = (result.value.notifications || []).filter(notif => confirmations.has(notif.id));
+        let index = 0;
+        function finish(error) {
+            profiles.updateOne({username: profile.username, 'notification_lock.nonce': nonce}, {$unset: {notification_lock: ''}}, releaseError => {
+                if (error || releaseError) global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+                else global.xmppClient.response(stanza, new ltxElement(stanza.children[0].children[0].name));
+            });
         }
-        notifIdsArr.push(notifId);
-        var notifElementConfirmation = notifInfo.getChild("confirmation");
-        notifIdsObjArr.push({ id: notifId, confirmation: (notifElementConfirmation ? notifElementConfirmation.attrs : {}) });
-    }
-
-    //Удаление всех уведомлений, которые были массиве уведомлений
-    global.db.warface.profiles.findOneAndUpdate({ username: profileObject.username }, { $pull: { "notifications": { "id": { "$in": notifIdsArr } } } }, { projection: { "notifications": 1 } }, function (errUpdate, resultUpdate) {
-
-        //Если запрос на удаление не удался, по причине например разрыва связи с бд и т.д
-        if (errUpdate) {
-            //console.log("[" + stanza.attrs.from + "][ConfirmNotification]:Failed to execute query to the database");
-            global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "1" });
-            return;
-        }
-
-        //Если запрос удался, но обновление не произошло, например если пользователя не существует
-        if (!resultUpdate.lastErrorObject.updatedExisting) {
-            //console.log("[" + stanza.attrs.from + "][ConfirmNotification]:Failed to delete notifications");
-            global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "2" });
-            return;
-        }
-
-        //Формирование массива уведомлений которые были удалены
-        var profileDeletedNotifications = [];
-        var profileAllNotifications = resultUpdate.value.notifications;
-        for (var i = 0; i < profileAllNotifications.length; i++) {
-            var notifIndexInObjectArr = notifIdsObjArr.findIndex(x => x.id == profileAllNotifications[i].id);
-            if (notifIndexInObjectArr != -1) {
-                profileAllNotifications[i].confirmation = notifIdsObjArr[notifIndexInObjectArr].confirmation;
-                profileDeletedNotifications.push(profileAllNotifications[i]);
+        function next() {
+            if (index >= notifications.length) return finish();
+            const notif = notifications[index++]; notif.confirmation = confirmations.get(notif.id);
+            function done(error) {
+                if (error) return finish(error);
+                profiles.updateOne({username: profile.username, 'notification_lock.nonce': nonce}, {$pull: {notifications: {id: notif.id}}, $set: {'notification_lock.until': Date.now() + 30000}}, (error, result) => {
+                    if (error || !result?.matchedCount) return finish(error || new Error('Confirmation lease lost'));
+                    next();
+                });
             }
-            /*
-            if (notifIdsArr.indexOf(profileAllNotifications[i].id) != -1) {
-                profileDeletedNotifications.push(profileAllNotifications[i]);
-            }
-            */
+            try {
+                if (notif.type === 16) confirmAddClanInvitation(stanza, profile, notif, done);
+                else if (notif.type === 64) confirmAddFriendInvitation(stanza, profile, notif, done);
+                else if ([4, 256, 2048, 8192, 131072, 262144].includes(notif.type)) done();
+                else finish(new Error('Unsupported notification'));
+            } catch (error) { finish(error); }
         }
-
-        var i = 0;
-        function foreachDeletedNotifications() {
-            if (i < profileDeletedNotifications.length) {
-                var notificationInfo = profileDeletedNotifications[i];
-                switch (notificationInfo.type) {
-                    case 4:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    case 16:
-                        confirmAddClanInvitation(stanza, profileObject, notificationInfo, foreachDeletedNotificationsNext);
-                        break;
-                    case 64:
-                        confirmAddFriendInvitation(stanza, profileObject, notificationInfo, foreachDeletedNotificationsNext);
-                        break;
-                    case 256:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    case 2048:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    case 8192:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    case 131072:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    case 262144:
-                        foreachDeletedNotificationsNext();
-                        break;
-                    default:
-                        console.log("[" + stanza.attrs.from + "][ConfirmNotification]:Notification type '" + notificationInfo.type + "' is unknown");
-                        foreachDeletedNotificationsNext();
-                }
-            } else {
-                //console.log("["+stanza.attrs.from+"][ConfirmNotification]:All notifications is processed");
-                global.xmppClient.response(stanza, new ltxElement(stanza.children[0].children[0].name));
-            }
-
-        }
-
-        function foreachDeletedNotificationsNext() {
-            i++;
-            foreachDeletedNotifications();
-        }
-
-        foreachDeletedNotifications();
+        next();
     });
-}
+};
 
 function confirmAddClanInvitation(stanza, profileObject, notificationInfo, callback) {
 
@@ -118,6 +53,7 @@ function confirmAddClanInvitation(stanza, profileObject, notificationInfo, callb
     global.db.warface.profiles.find({ username: { $in: [profileObject.username, notificationParams.username] } }, { projection: { "username": 1, "experience": 1, "status": 1, "location": 1, "nick": 1, "friends": 1 } }).limit(2).toArray(function (errProfiles, resultProfiles) {
 
         if (errProfiles) {
+            callback(errProfiles); return;
             //console.log("[" + stanza.attrs.from + "][ConfirmNotification][AddClan]:Failed to getting data from the database");
             callback();
             return;
@@ -142,9 +78,10 @@ function confirmAddClanInvitation(stanza, profileObject, notificationInfo, callb
         if (notificationInfo.confirmation.result == "0") {
 
             function inviteResults(resultTarget, resultMe) {
+                if ([18, 20, 21].includes(resultTarget)) return callback(new Error('Notification processing failed'));
                 scriptProfile.giveNotifications(notificationParams.username, [{ type: 32, params: { username: resultProfile.username, profile_id: resultProfile._id, nickname: resultProfile.nick, status: profileObject.status, location: profileObject.location, experience: profileObject.experience, result: resultTarget } }], true, function (nAddResultTarget) {
                     scriptProfile.giveNotifications(resultProfile.username, [{ type: 32, params: { username: notificationParams.username, profile_id: resultProfileTarget._id, nickname: resultProfileTarget.nick, status: resultProfileTarget.status, location: resultProfileTarget.location, experience: resultProfileTarget.experience, result: resultMe } }], true, function (nAddResult) {
-                        callback();
+                        callback(nAddResult && nAddResultTarget ? null : new Error('Notification delivery failed'));
                     });
                 });
             }
@@ -238,7 +175,7 @@ function confirmAddClanInvitation(stanza, profileObject, notificationInfo, callb
 
         } else {
             scriptProfile.giveNotifications(notificationParams.username, [{ type: 32, params: { username: resultProfile.username, profile_id: resultProfile._id, nickname: resultProfile.nick, status: profileObject.status, location: profileObject.location, experience: profileObject.experience, result: 1 } }], true, function (nAddResult) {
-                callback();
+                callback(nAddResult ? null : new Error('Notification delivery failed'));
             });
         }
 
@@ -252,6 +189,7 @@ function confirmAddFriendInvitation(stanza, profileObject, notificationInfo, cal
     global.db.warface.profiles.find({ username: { $in: [profileObject.username, notificationParams.username] } }, { projection: { "username": 1, "experience": 1, "status": 1, "location": 1, "nick": 1, "friends": 1 } }).limit(2).toArray(function (errProfiles, resultProfiles) {
 
         if (errProfiles) {
+            callback(errProfiles); return;
             //console.log("[" + stanza.attrs.from + "][ConfirmNotification][AddFriend]:Failed to getting data from the database");
             callback();
             return;
@@ -276,9 +214,10 @@ function confirmAddFriendInvitation(stanza, profileObject, notificationInfo, cal
         if (notificationInfo.confirmation.result == "0") {
 
             function inviteResults(resultTarget, resultMe) {
+                if ([18, 20, 21].includes(resultTarget)) return callback(new Error('Notification processing failed'));
                 scriptProfile.giveNotifications(notificationParams.username, [{ type: 128, params: { username: resultProfile.username, profile_id: resultProfile._id, nickname: resultProfile.nick, status: profileObject.status, location: profileObject.location, experience: profileObject.experience, result: resultTarget } }], true, function (nAddResultTarget) {
                     scriptProfile.giveNotifications(resultProfile.username, [{ type: 128, params: { username: notificationParams.username, profile_id: resultProfileTarget._id, nickname: resultProfileTarget.nick, status: resultProfileTarget.status, location: resultProfileTarget.location, experience: resultProfileTarget.experience, result: resultMe } }], true, function (nAddResult) {
-                        callback();
+                        callback(nAddResult && nAddResultTarget ? null : new Error('Notification delivery failed'));
                     });
                 });
             }
@@ -334,7 +273,7 @@ function confirmAddFriendInvitation(stanza, profileObject, notificationInfo, cal
 
         } else {
             scriptProfile.giveNotifications(notificationParams.username, [{ type: 128, params: { username: resultProfile.username, profile_id: resultProfile._id, nickname: resultProfile.nick, status: profileObject.status, location: profileObject.location, experience: profileObject.experience, result: 1 } }], true, function (nAddResult) {
-                callback();
+                callback(nAddResult ? null : new Error('Notification delivery failed'));
             });
         }
 

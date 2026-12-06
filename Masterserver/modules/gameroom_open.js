@@ -158,6 +158,9 @@ exports.module = function (stanza, isAutomaticCreation, manualRoomType, manualMi
     var setRestrictionDeadCanChat = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "dead_can_chat", setRoomType, dead_can_chat));
     var setRestrictionJoinInTheProcess = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "join_in_the_process", setRoomType, join_in_the_process));
     var setRestrictionMaxPlayers = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "max_players", setRoomType, max_players));
+    if (!Number.isSafeInteger(setRestrictionMaxPlayers) || setRestrictionMaxPlayers < 1 || setRestrictionMaxPlayers > 64) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'}); return;
+    }
     var setRestrictionRoundLimit = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "round_limit", setRoomType, round_limit));
     var setRestrictionInventorySlot = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "inventory_slot", setRoomType, inventory_slot));
 

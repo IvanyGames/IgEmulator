@@ -40,5 +40,6 @@ exports.module = function (stanza) {
         return;
     }
 
+    playerObject.joinedSession = roomObject.session.session_id;
     global.xmppClient.response(stanza, new ltxElement("session_join", { room_id: roomObject.room_id, server: "wf-mr-srv_" + serverInfo.port, hostname: serverInfo.host, port: serverInfo.port, local: "0", session_id: roomObject.session.session_id }));
 }

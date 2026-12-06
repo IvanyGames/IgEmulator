@@ -1,8 +1,10 @@
+const allowInvite = require('../../Security/security').rateLimiter(5, 60000);
 var ltxElement = require('ltx').Element
 
 var scriptProfile = require('../scripts/profile.js')
 
 exports.module = function (stanza) {
+    if (!allowInvite(stanza.attrs.from)) return;
     //console.time("t");
 
     var profileObject = global.users.jid[stanza.attrs.from];

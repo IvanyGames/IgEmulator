@@ -1,10 +1,17 @@
-﻿var EventEmitter = require('events').EventEmitter;
+const security = require('../Security/security');
+const {StringDecoder} = require('node:string_decoder');
+const ipCounts = new Map();
+let activeConnections = 0;
+const allowConnect = security.rateLimiter(120, 60000);
+var EventEmitter = require('events').EventEmitter;
 var net = require('net')
 var tls = require('tls')
 var fs = require('fs')
 var StreamParser = require('./parser.js');
 
 exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType, aListenerId, aSocketSpeedLimit, aCallback) {
+	if (!Number.isFinite(aSocketSpeedLimit) || aSocketSpeedLimit <= 0) aSocketSpeedLimit = 262144;
+	aSocketSpeedLimit = Math.max(16384, aSocketSpeedLimit);
 	var tlsCert = null;
 	if (aUseTls == true) {
 		const vTlsKey = fs.readFileSync(aTlsKey, 'ascii');
@@ -13,12 +20,19 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 		tlsCert = tls.createSecureContext({
 			key: vTlsKey,
 			cert: vTlsCert,
-			ciphers: "DEFAULT:@SECLEVEL=0"
+			minVersion: "TLSv1.2"
 		});
 	}
 
 	var server = net.createServer(function (socket) {
-		var connection = new EventEmitter();
+		const ip = security.normalizeIp(socket.remoteAddress);
+        if (activeConnections >= 4096 || ipCounts.size >= 10000 || (ipCounts.get(ip) || 0) >= 128 || !allowConnect(ip)) { socket.destroy(); return; }
+        activeConnections++;
+        ipCounts.set(ip, (ipCounts.get(ip) || 0) + 1);
+        socket.once('close', () => { activeConnections--; const n = (ipCounts.get(ip) || 1) - 1; if (n) ipCounts.set(ip, n); else ipCounts.delete(ip); });
+        const allowStanza = security.rateLimiter(100, 1000, 1);
+        const decoder = new StringDecoder('utf8');
+        var connection = new EventEmitter();
 
 		connection.ip = socket.remoteAddress;
 		connection.port = socket.remotePort;
@@ -67,7 +81,8 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 					connection.socket.pause();
 				}
 
-				setTimeout(() => {
+				clearTimeout(connection.resumeTimer);
+				connection.resumeTimer = setTimeout(() => {
 					if (connection.socketTls != null) {
 						connection.socketTls.resume()
 					} else {
@@ -83,7 +98,7 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 		var streamParser = new StreamParser();
 
 		streamParser.onStreamStart = function (name, attrs) {
-			connection.emit("streamStart", attrs);
+			try { connection.emit("streamStart", attrs); } catch (error) { connection.Close(); }
 		};
 
 		streamParser.onStanza = function (stanza) {
@@ -94,7 +109,11 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 			} catch (e) {
 
 			}
-			connection.emit("stanza", stanza);
+			try {
+                if (!allowStanza('connection')) return connection.Close();
+                security.assertTree(stanza);
+                connection.emit("stanza", stanza);
+            } catch (error) { console.error('[Stanza] rejected:', error.name); connection.Close(); }
 		};
 
 		streamParser.onError = function (err) {
@@ -115,6 +134,9 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 		};
 
 		connection.send = function (data, callback) {
+            const output = connection.socketTls || connection.socket;
+            if (output.destroyed) return;
+            if (output.writableLength > 1048576) return connection.Close();
 			//console.log("[Stanza]:Output");
 			//console.log(data + "\n");
 			try {
@@ -132,7 +154,8 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 		if (aUseTls == true) {
 			//console.log(connection.socket.getSharedSigalgs())
 			connection.StartTls = function () {
-				connection.socketTls = new tls.TLSSocket(connection.socket, {
+				connection.socket.removeAllListeners('data');
+                connection.socketTls = new tls.TLSSocket(connection.socket, {
 					credentials: tlsCert,
 					isServer: true,
 					requestCert: false,
@@ -145,7 +168,7 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 					//console.log(data+"\n");					
 
 					//console.log(connection.socketTls.getCipher())
-					streamParser.write(data);
+					try { streamParser.write(decoder.write(data)); } catch (error) { connection.Close(); }
 					if (aSocketSpeedLimit > 0) {
 						connection.speedLimiterUpdate(data.length);
 					}
@@ -164,6 +187,7 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 			}
 		}
 		connection.Close = function () {
+			clearTimeout(connection.resumeTimer);
 			if (connection.socketTls != null) {
 				connection.socketTls.destroy();
 			}
@@ -192,7 +216,7 @@ exports.create = function (aXmppHost, aUseTls, aTlsKey, aTlsCert, aListenerType,
 			//console.log("[Raw]:Input");
 			//console.log(data+"\n");				
 
-			streamParser.write(data);
+			try { streamParser.write(decoder.write(data)); } catch (error) { connection.Close(); }
 			if (aSocketSpeedLimit > 0) {
 				connection.speedLimiterUpdate(data.length);
 			}

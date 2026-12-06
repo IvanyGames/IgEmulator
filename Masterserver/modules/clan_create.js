@@ -33,7 +33,7 @@ exports.module = function (stanza) {
 		return;
 	}
 
-	global.db.warface.profiles.findOne({ username: profileObject.username }, { projection: { "clan_name": 1 } }, function (errProfile, resultProfile) {
+	global.db.warface.profiles.findOne({ username: profileObject.username }, { projection: { "clan_name": 1, "items": 1 } }, function (errProfile, resultProfile) {
 
 		if (errProfile) {
 			//console.log("[" + stanza.attrs.from + "][ClanCreate]:Failed to getting data from the database");
@@ -53,11 +53,9 @@ exports.module = function (stanza) {
 			return;
 		}
 
-		//if (!resultProfile.items) {
-		//	console.log("[" + stanza.attrs.from + "][ClanCreate]:User is not have 'clan_creation_item_01' ");
-		//	global.xmppClient.responseError(stanza, { type: 'continue', code: '8', custom_code: '10' });
-		//	return;
-		//}
+        if (!Array.isArray(resultProfile.items) || !resultProfile.items.some(item => item.name === 'clan_creation_item_01' && item.expired_confirmed !== 1 && (item.quantity == null || item.quantity > 0) && (item.expiration_time_utc == null || item.expiration_time_utc > Date.now() / 1000))) {
+            global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '10'}); return;
+        }
 
 		var currentTime = Math.floor(Date.now() / 1000);
 
@@ -88,10 +86,10 @@ exports.module = function (stanza) {
 				return;
 			}
 
-			global.db.warface.profiles.findOneAndUpdate({ _id: resultProfile._id, clan_name: "" }, { $set: { clan_name: clan_name, clan_points: 0, clan_role: 1, invite_date: currentTime }, $pull: { items: { name: "clan_creation_item_01" } } }, { projection: { "_id": 1 } }, function (errUpdate, resultUpdate) {
+			global.db.warface.profiles.findOneAndUpdate({ _id: resultProfile._id, clan_name: "", items: {$elemMatch: {name: 'clan_creation_item_01', expired_confirmed: {$ne: 1}, $and: [{$or: [{quantity: {$exists: false}}, {quantity: {$gt: 0}}]}, {$or: [{expiration_time_utc: {$exists: false}}, {expiration_time_utc: {$gt: currentTime}}]}]}} }, { $set: { clan_name: clan_name, clan_points: 0, clan_role: 1, invite_date: currentTime }, $pull: { items: { name: "clan_creation_item_01" } } }, { projection: { "_id": 1 } }, function (errUpdate, resultUpdate) {
 
 				if (errUpdate || !resultUpdate.lastErrorObject.updatedExisting) {
-					global.db.warface.clans.remove({ _id: resultCreate.value._id }, function (errRemove, resultRemove) {
+					global.db.warface.clans.remove({ _id: resultCreate.insertedId }, function (errRemove, resultRemove) {
 
 						if (errUpdate) {
 							//console.log("[" + stanza.attrs.from + "][ClanCreate]:Failed to save to the database");
@@ -110,7 +108,9 @@ exports.module = function (stanza) {
 					return;
 				}
 
-				scriptClan.getClanInfo(clan_name, function (elementClanInfo) {
+                profileObject.clan_name = clan_name;
+                profileObject.items = profileObject.items.filter(item => item.name !== 'clan_creation_item_01');
+                scriptClan.getClanInfo(clan_name, function (elementClanInfo) {
 
 					global.xmppClient.response(stanza, new ltxElement("clan_create", {description:description, clan_name:clan_name}));
 

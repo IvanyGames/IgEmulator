@@ -1,8 +1,20 @@
+const security = require('../Security/security');
 var componentWarface = require('./warface.js');
 var componentK01 = require('./k01.js');
 var componentMS = require('./ms.js');
 
 exports.module = function (connection, stanza) {
+    security.assertTree(stanza);
+    if (connection.listenerType === 1) {
+        // Components may originate only their own domain, never service/user JIDs.
+        const from = String(stanza.attrs.from || connection.jid);
+        const domain = from.split('/')[0].split('@').pop();
+        if (domain !== connection.username) return connection.sendEnd("");
+    }
+    const query = stanza.children && stanza.children[0];
+    const target = global.connectionsOnline[stanza.attrs.to];
+    if (connection.listenerType === 0 && connection.username !== 'masterserver' && connection.username !== 'dedicated' && target && target.listenerType === 0 && target.username !== 'masterserver' && target.username !== 'dedicated' && query && query.attrs && query.attrs.xmlns === 'urn:cryonline:k01') return;
+
 
 	if (connection.listenerType == 0 || stanza.attrs.from == null) {
 		stanza.attrs.from = connection.jid;
