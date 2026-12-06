@@ -42,13 +42,11 @@ exports.init = function (xmpp_client) {
 	}
 
 	xmpp_client.request = function (jid, request, newid) {
-		var elemntIq = new ltxElement("iq", { from: global.config.masterserver.username + "@" + global.config.masterserver.domain + "/" + global.startupParams.resource, to: jid, "xml:lang": "en", id: newid, type: "get" });
+		var elemntIq = new ltxElement("iq", { from: global.config.masterserver.username + "@" + global.config.masterserver.domain + "/" + global.startupParams.resource, to: jid, "xml:lang": "en", id: newid == null ? id++ : newid, type: "get" });
 		var elemntQuery = elemntIq.c("query", { xmlns: "urn:cryonline:k01" });
 		elemntQuery.children.push(request);
 		xmpp_client.CompressedSend(elemntIq);
-		if (!newid) {
-			id++;
-		}
+
 		//console.log("[RequestTo]:"+p_to_send+"\n");
 		return elemntIq.attrs.id;
 	}

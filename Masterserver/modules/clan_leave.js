@@ -66,7 +66,7 @@ exports.module = function (stanza) {
             return;
         }
 
-        global.db.warface.profiles.findOneAndUpdate({ clan_name: resultInfo.clan_name }, { $set: { clan_role: 1 } }, { projection: { "nick": 1 } }, function (errUpdateNewMaster, resultUpdateNewMaster) {
+        global.db.warface.profiles.findOneAndUpdate({ clan_name: resultInfo.clan_name }, { $set: { clan_role: 1 } }, { projection: { "nick": 1 }, sort: {clan_role: 1, invite_date: 1, _id: 1} }, function (errUpdateNewMaster, resultUpdateNewMaster) {
 
             if (errUpdateNewMaster) {
                 //console.log("[" + stanza.attrs.from + "][ClanLeave]:Failed to execute db query 1");

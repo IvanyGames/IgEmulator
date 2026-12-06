@@ -1,4 +1,5 @@
 var ltxElement = require('ltx').Element
+const allowVote = require('../../Security/security').rateLimiter(1, 60000);
 
 exports.module = function (stanza) {
 
@@ -23,6 +24,9 @@ exports.module = function (stanza) {
         return;
     }
 
+    if ((profileObject.lastVoteAt && Date.now() - profileObject.lastVoteAt < 60000) || (roomObject.lastVoteAt && Date.now() - roomObject.lastVoteAt < 30000)) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '6'}); return;
+    }
     var target = stanza.children[0].children[0].attrs.target;
 
     var playerObject = profileObject.room_player_object;
@@ -39,7 +43,7 @@ exports.module = function (stanza) {
         return;
     }
 
-    if (playerObject.presence != 33 && playerObject.presence != 37) {
+    if ((playerObject.presence != 33 && playerObject.presence != 37) || playerObject.joinedSession !== roomObject.session.session_id) {
         //console.log("[" + stanza.attrs.from + "][VotingStart]:The player not in game");
         global.xmppClient.responseError(stanza, { type: 'continue', code: '8', custom_code: '5' });
         return;
@@ -85,6 +89,9 @@ exports.module = function (stanza) {
         return;
     }
 
+    if (!allowVote(profileObject.username)) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '6'}); return;
+    }
     var requiredNumberYesVotes = Math.ceil(numberOfVoters * roomObject.kick_vote_params.success);
     var requiredNumberNoVotes = numberOfVoters > 2 ? (numberOfVoters - requiredNumberYesVotes) : 1;
 
@@ -102,6 +109,7 @@ exports.module = function (stanza) {
         timer_object: setTimeout(timeoutOnVotingExpired, (roomObject.kick_vote_params.timeout * 1000), roomObject.room_id, playerObject.team_id)
     }
 
+    profileObject.lastVoteAt = roomObject.lastVoteAt = Date.now();
     roomObject.voting.push(votingObject);
 
     global.xmppClient.response(stanza, new ltxElement('voting_start', { target: target }));

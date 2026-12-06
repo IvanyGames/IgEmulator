@@ -1,3 +1,4 @@
+const security = require('../../Security/security');
 var ltxElement = require('ltx').Element
 var scriptProfile = require('../scripts/profile.js')
 var scriptGameroom = require('../scripts/gameroom.js')
@@ -14,7 +15,7 @@ var commandHandlers = {
     "screen": { handler: hadlerCommandScreen, desc: "Сделать скрин окна игры", isForAll: false },
     "king": { handler: hadlerCommandKing, desc: "Получить лидера комнаты", isForAll: false },
     "givesponsor": { handler: hadlerCommandGiveSponsorPoints, desc: "Выдать опыт поставщиков", isForAll: false },
-    "us": { handler: hadlerCommandUnlockSponsors, desc: "Открыть все поставщики", isForAll: true }
+    "us": { handler: hadlerCommandUnlockSponsors, desc: "Открыть все поставщики", isForAll: false }
 }
 
 function CommandResult(stanza, result) {
@@ -508,7 +509,8 @@ exports.module = function (stanza) {
         return;
     }
 
-    var commandObject = commandHandlers[stanza.children[0].children[0].attrs.command];
+    var command = stanza.children[0].children[0].attrs.command;
+    var commandObject = security.hasOwn(commandHandlers, command) ? commandHandlers[command] : null;
 
     if (!commandObject) {
         CommandResult(stanza, "Комманда не найдена, напишите /remote help что-бы узнать доступные комманды");

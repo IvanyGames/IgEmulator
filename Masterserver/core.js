@@ -1,3 +1,5 @@
+const security = require('../Security/security');
+const allowQuery = security.rateLimiter(200, 1000);
 var ltx = require('ltx')
 var zlib = require('zlib');
 
@@ -87,7 +89,7 @@ var clan_invite_response = require('./modules/clan_invite_response');
 var gameroom_setcustomparams = require('./modules/gameroom_setcustomparams');
 var user_ping = require('./modules/user_ping');
 
-exports.module = function (stanza) {
+function dispatch(stanza) {
 	//console.log("[Masterserver]:Stanza\n" + stanza + "\n");
 	switch (stanza.attrs.type) {
 		case 'get':
@@ -101,12 +103,14 @@ exports.module = function (stanza) {
 										switch (stanza.children[0].attrs.xmlns) {
 											case "urn:cryonline:k01":
 												if (stanza.children[0].children[0] != null) {
-													queryDecompress(stanza);
-													console.time(stanza.children[0].children[0].name);
+													if (!queryDecompress(stanza)) return;
 													//console.time("[QueryProfiler]["+stanza.children[0].children[0].name+"]["+stanza.attrs.id+"]");
 													//console.log(stanza.children[0].children[0].name);
 													switch (stanza.children[0].children[0].name) {
-														case "get_account_profiles"://1ms
+														case "conference_authorize":
+                                                            require('./modules/conference_authorize').module(stanza);
+                                                            break;
+                                                        case "get_account_profiles"://1ms
 															get_account_profiles.module(stanza);
 															break;
 														case "items"://0.2ms
@@ -368,7 +372,6 @@ exports.module = function (stanza) {
 															user_ping.module(stanza);
 															break;
 													}
-													console.timeEnd(stanza.children[0].children[0].name);
 												}
 												break;
 										}
@@ -419,15 +422,30 @@ exports.module = function (stanza) {
 
 }
 
+exports.module = function (stanza) {
+    try {
+        security.assertTree(stanza);
+        if (!stanza.attrs || typeof stanza.attrs.from !== 'string' || !allowQuery(stanza.attrs.from)) return;
+        dispatch(stanza);
+    } catch (error) {
+        console.error('[Masterserver] rejected query:', error.name);
+        if (stanza && stanza.children && stanza.children[0] && stanza.children[0].children && stanza.children[0].children[0]) global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+    }
+};
 function queryDecompress(stanza) {
-	//console.time("queryDecompress");
-	if (stanza.children[0].children[0].name == "data" && stanza.children[0].children[0].attrs.query_name != null && stanza.children[0].children[0].attrs.compressedData != null) {
-		var b64Buffer = new Buffer.from(stanza.children[0].children[0].attrs.compressedData, 'base64');
-		var inflatedData = String(zlib.inflateSync(b64Buffer));
-		var parsedData = ltx.parse(inflatedData);
-		if (stanza.children[0].children[0].attrs.query_name == parsedData.name) {
-			stanza.children[0].children[0] = parsedData;
-		}
-	}
-	//console.timeEnd("queryDecompress");
+    const data = stanza.children[0].children[0];
+    if (data.name !== 'data') return true;
+    try {
+        const encoded = data.attrs.compressedData;
+        if (typeof encoded !== 'string' || encoded.length > 65536 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || !security.safeKey(data.attrs.query_name)) throw new Error('Invalid compressed query');
+        const inflated = zlib.inflateSync(Buffer.from(encoded, 'base64'), {maxOutputLength: 1048576});
+        const parsed = ltx.parse(inflated.toString('utf8'));
+        security.assertTree(parsed);
+        if (parsed.name !== data.attrs.query_name || parsed.name === 'data') throw new Error('Query name mismatch');
+        stanza.children[0].children[0] = parsed;
+        return true;
+    } catch (error) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+        return false;
+    }
 }

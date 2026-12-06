@@ -8,7 +8,7 @@ function Element (name, attrs) {
   this.name = name
   this.parent = null
   this.children = []
-  this.attrs = {}
+  this.attrs = Object.create(null)
   this.setAttrs(attrs)
 }
 
@@ -68,7 +68,7 @@ Element.prototype.findNS = function (prefix) {
  * Recursiverly gets all xmlns defined, in the form of {url:prefix}
  **/
 Element.prototype.getXmlns = function () {
-  var namespaces = {}
+  var namespaces = Object.create(null)
 
   if (this.parent) {
     namespaces = this.parent.getXmlns()
@@ -283,7 +283,7 @@ Element.prototype.text = function (val) {
 Element.prototype.attr = function (attr, val) {
   if (typeof val !== 'undefined' || val === null) {
     if (!this.attrs) {
-      this.attrs = {}
+      this.attrs = Object.create(null)
     }
     this.attrs[attr] = val
     return this

@@ -1,3 +1,4 @@
+const security = require('../../Security/security');
 var ltxElement = require('ltx').Element
 var ltx = require('ltx')
 var scriptGameroom = require('./gameroom.js');
@@ -149,12 +150,13 @@ exports.notificationsObject = {
 }
 
 exports.giveNotifications = function (username, notifications, sync, callBack) {
+    if (!Array.isArray(notifications) || notifications.length > 100) return callBack(false);
 
 	var notifsCountToAllocate = 0;
 	for (var i = 0; i < notifications.length; i++) {
 		var notificationInfo = notifications[i];
 
-		var notificationObjectInfo = exports.notificationsObject[notificationInfo.type];
+		var notificationObjectInfo = security.hasOwn(exports.notificationsObject, notificationInfo.type) ? exports.notificationsObject[notificationInfo.type] : null;
 		if (!notificationObjectInfo) {
 			console.log("[Profile]:giveNotifications, username '" + username + "', failed to find notification type '" + notificationInfo.type + "' in notificationsObject");
 			callBack(false);
@@ -266,7 +268,7 @@ exports.giveNotifications = function (username, notifications, sync, callBack) {
 		}
 
 		if (notificationsToPush.length) {
-			global.db.warface.profiles.findOneAndUpdate({ username: username }, { $push: { notifications: { "$each": notificationsToPush } } }, { projection: { "_id": 1 } }, function (errAddNotifs, resultAddNotifs) {
+			global.db.warface.profiles.findOneAndUpdate({ username: username }, { $push: { notifications: { "$each": notificationsToPush, "$slice": -500 } } }, { projection: { "_id": 1 } }, function (errAddNotifs, resultAddNotifs) {
 
 				if (errAddNotifs) {
 					//console.log("[Profile]:giveNotifications, username '" + username + "', failed to execute push query to database");
@@ -554,7 +556,7 @@ exports.giveGameItem = function (profileObject, itemsToGiveArr, disableMachSpeci
 				profileItemObject.expired_confirmed = 0;
 				profileItemObject.durability_points += itemToGiveInfo.durabilityPoints;
 			} else {
-				profileItemObject = { "id": profileObject.items[profileObject.items.length - 1].id + 1, "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 1, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)), "total_durability_points": itemToGiveInfo.durabilityPoints, "durability_points": itemToGiveInfo.durabilityPoints };
+				profileItemObject = { "id": security.nextItemId(profileObject), "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 1, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)), "total_durability_points": itemToGiveInfo.durabilityPoints, "durability_points": itemToGiveInfo.durabilityPoints };
 				profileObject.items.push(profileItemObject);
 			}
 
@@ -613,7 +615,7 @@ exports.giveGameItem = function (profileObject, itemsToGiveArr, disableMachSpeci
 				profileItemObject.expired_confirmed = (profileItemObject.seconds_left > 0 ? 0 : 1);
 
 			} else {
-				profileItemObject = { "id": profileObject.items[profileObject.items.length - 1].id + 1, "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": (expirationTimeNumber > 0 ? 0 : 1), "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : itemBuyTimeUtc), "expiration_time_utc": itemBuyTimeUtc + expirationTimeNumber, "seconds_left": expirationTimeNumber };
+				profileItemObject = { "id": security.nextItemId(profileObject), "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": (expirationTimeNumber > 0 ? 0 : 1), "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : itemBuyTimeUtc), "expiration_time_utc": itemBuyTimeUtc + expirationTimeNumber, "seconds_left": expirationTimeNumber };
 				profileObject.items.push(profileItemObject);
 			}
 
@@ -640,7 +642,7 @@ exports.giveGameItem = function (profileObject, itemsToGiveArr, disableMachSpeci
 				profileItemObject.quantity += itemToGiveInfo.quantity;
 				profileItemObject.expired_confirmed = 0;
 			} else {
-				profileItemObject = { "id": profileObject.items[profileObject.items.length - 1].id + 1, "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)), "quantity": itemToGiveInfo.quantity }
+				profileItemObject = { "id": security.nextItemId(profileObject), "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)), "quantity": itemToGiveInfo.quantity }
 				profileObject.items.push(profileItemObject);
 			}
 
@@ -662,7 +664,7 @@ exports.giveGameItem = function (profileObject, itemsToGiveArr, disableMachSpeci
 		} else {
 			//console.log("[Profile][GiveGameItem][Item]:Give type is Unlimited");
 
-			profileItemObject = { "id": profileObject.items[profileObject.items.length - 1].id + 1, "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)) }
+			profileItemObject = { "id": security.nextItemId(profileObject), "name": itemToGiveInfo.name, "attached_to": "0", "config": "dm=0;material=default", "slot": 0, "equipped": 0, "default": 0, "permanent": 0, "expired_confirmed": 0, "buy_time_utc": (itemToGiveInfo.buyTimeUtc ? itemToGiveInfo.buyTimeUtc : Math.round((new Date().getTime()) / 1000)) }
 			profileObject.items.push(profileItemObject);
 
 			var elementProfileItem = new ltxElement("profile_item", { name: profileItemObject.name, profile_item_id: profileItemObject.id, offerId: itemToGiveInfo.offerId, added_expiration: 0, added_quantity: 0, error_status: 0 });
@@ -816,9 +818,10 @@ exports.updateAchievementsAmmount = function (profileObject, achievementsArr, ca
 
 }
 
+const savedProfiles = new WeakMap();
 exports.save = function (profileObject, callBack) {
 
-	global.db.warface.profiles.findOneAndUpdate({ username: profileObject.username }, {
+    const update = {
 		$set: {
 			//"_id": profileObject._id,
 			//"username": profileObject.username,
@@ -839,6 +842,7 @@ exports.save = function (profileObject, callBack) {
 			//"clan_name": profileObject.clan_name,
 			"head": profileObject.head,
 			"items": profileObject.items,
+            "last_item_id": profileObject.last_item_id || 0,
 			"expired_items": profileObject.expired_items,
 			"missions_unlocked": profileObject.missions_unlocked,
 			"tutorial_passed": profileObject.tutorial_passed,
@@ -859,7 +863,13 @@ exports.save = function (profileObject, callBack) {
 			//"room_player_object": null,
 			//"region_id": region_id
 		}
-	}, { projection: { "_id": 1 } }, callBack);
+	};
+    const payload = JSON.stringify(update.$set);
+    if (savedProfiles.get(profileObject) === payload) return process.nextTick(() => callBack(null, {unchanged: true}));
+    global.db.warface.profiles.findOneAndUpdate({username: profileObject.username}, {$set: JSON.parse(payload)}, {projection: {_id: 1}}, (error, result) => {
+        if (!error && result?.lastErrorObject?.updatedExisting) savedProfiles.set(profileObject, payload);
+        callBack(error, result);
+    });
 
 }
 
@@ -1162,7 +1172,7 @@ exports.giveSponsorsPoints = function (profileObject, points, setCategoryId) {
 
 		if (profileSponsorsCategoryObject.next_unlock_type == 1) {
 
-			var profileItemObject = { id: profileObject.items[profileObject.items.length - 1].id + 1, name: profileSponsorsCategoryObject.next_unlock_item, attached_to: '0', config: '', slot: '21647380', equipped: '29' };
+			var profileItemObject = { id: security.nextItemId(profileObject), name: profileSponsorsCategoryObject.next_unlock_item, attached_to: '0', config: '', slot: '21647380', equipped: '29' };
 			profileObject.items.push(profileItemObject);
 
 			unlockedItemsElement.c("item", { id: profileItemObject.id, name: profileItemObject.name, attached_to: '0', config: '', slot: '21647380', equipped: '29', profile_item_id: profileItemObject.id });

@@ -3,7 +3,7 @@ const ltx = require("ltx");
 //var scriptTools = require('./tools.js');
 
 
-global.resources = {};
+global.resources = Object.create(null);
 
 exports.load = function () {
 	//console.log("[ResourcesLoad]:Loading...");
@@ -149,7 +149,7 @@ function loadItems() {
 
 		for (var i = 0; i < elementsOnActivate.length; i++) {
 
-			var metagameInfoObject = {};
+			var metagameInfoObject = Object.create(null);
 
 			var elementOnActivate = elementsOnActivate[i];
 
@@ -528,7 +528,7 @@ function loadSponsors() {
 
 function loadExpCurveTable() {
 	console.log("[ResourcesLoad]:Loading ExpCurveTable");
-	global.resources.tableExpCurve = {};
+	global.resources.tableExpCurve = Object.create(null);
 	var ExpCurve = ltx.parse(fs.readFileSync("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/libs/config/expcurve.xml"));
 	for (var i = 0; i < ExpCurve.children.length; i++) {
 		var Level = ExpCurve.children[i];
@@ -541,7 +541,7 @@ function loadExpCurveTable() {
 function loadDefaultSlots() {
 	console.log("[ResourcesLoad]:Loading DefaultSlots");
 
-	var defaultSlotsObj = {};
+	var defaultSlotsObj = Object.create(null);
 	var default_slots = ltx.parse(fs.readFileSync("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/libs/config/default_slots.xml")).getChildren("slot_def");
 	for (cur_def_slot in default_slots) {
 		defaultSlotsObj[default_slots[cur_def_slot].attrs.name] = { id: Number(default_slots[cur_def_slot].attrs.id), always_equip: Boolean(default_slots[cur_def_slot].attrs.always_equip) }
@@ -552,7 +552,7 @@ function loadDefaultSlots() {
 function loadDefaultItems() {
 	console.log("[ResourcesLoad]:Loading DefaultItems");
 
-	var defaultItemsNamesObject = {};
+	var defaultItemsNamesObject = Object.create(null);
 	var defaultItemsArr = [];
 	var elementDefaultItems = ltx.parse(fs.readFileSync("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/libs/config/defaultitems.xml")).getChildren("item");
 
@@ -604,7 +604,7 @@ function loadDefaultItems() {
 			itemSlot += Math.pow((1 << itemClassIndex), 5) * itemSlotId;
 
 			if (!defaultItemsNamesObject[itemClassIndex]) {
-				defaultItemsNamesObject[itemClassIndex] = {};
+				defaultItemsNamesObject[itemClassIndex] = Object.create(null);
 			}
 
 			defaultItemsNamesObject[itemClassIndex][itemSlotId] = itemName;
@@ -622,16 +622,16 @@ function loadDefaultItems() {
 function loadGameModesConfig() {
 	console.log("[ResourcesLoad]:Loading GameModesConfig");
 
-	var gmcJson = {};
+	var gmcJson = Object.create(null);
 
 	function gmcSetSetting(modeName, roomType, settingName, newValue) {
 
 		if (!gmcJson[modeName]) {
-			gmcJson[modeName] = { settings: {}, restrictions: {} };
+			gmcJson[modeName] = { settings: Object.create(null), restrictions: Object.create(null) };
 		}
 
 		if (!gmcJson[modeName].settings[settingName]) {
-			gmcJson[modeName].settings[settingName] = {};
+			gmcJson[modeName].settings[settingName] = Object.create(null);
 		}
 
 		gmcJson[modeName].settings[settingName][roomType] = newValue;
@@ -640,11 +640,11 @@ function loadGameModesConfig() {
 	function gmcSetRestriction(modeName, roomType, restrictionName, newValue) {
 
 		if (!gmcJson[modeName]) {
-			gmcJson[modeName] = { settings: {}, restrictions: {} };
+			gmcJson[modeName] = { settings: Object.create(null), restrictions: Object.create(null) };
 		}
 
 		if (!gmcJson[modeName].restrictions[restrictionName]) {
-			gmcJson[modeName].restrictions[restrictionName] = {};
+			gmcJson[modeName].restrictions[restrictionName] = Object.create(null);
 		}
 
 		gmcJson[modeName].restrictions[restrictionName][roomType] = newValue;
@@ -812,9 +812,9 @@ function loadRewardsConfiguration() {
 		"ScorePoolDefault": 0,
 		"MinReward": 5,
 		"SecondaryObjectiveBonus": 10,
-		"BonusRewardPool": {},
+		"BonusRewardPool": Object.create(null),
 		"player_count_reward_mults": [],
-		"CrownRewards": {}
+		"CrownRewards": Object.create(null)
 	};
 
 	var fileRewardsConfiguration
@@ -1000,7 +1000,7 @@ function loadRewardsConfiguration() {
 function loadMissions() {
 	console.log("[ResourcesLoad]:Loading Missions");
 
-	var missionsObject = { uid: {}, name: {} };
+	var missionsObject = { uid: Object.create(null), name: Object.create(null) };
 
 	var missionsPathsArr = getFiles("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/libs/missions");
 
@@ -1111,7 +1111,7 @@ function loadAchievementsList() {
 	var achievementsArr = [];
 	var AchievementDesc = ltx.parse(fs.readFileSync("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/libs/config/achievementdesc.xml"));
 
-	var LocalizationObj = {};
+	var LocalizationObj = Object.create(null);
 
 	/*
 	var AchievementLocalization = ltx.parse(fs.readFileSync("../Startup/" + global.startupParams.locale + "_" + global.startupParams.ver + "/gamedata" + "/languages/text_achievements.xml"));
@@ -1169,7 +1169,7 @@ function loadSpecialRewardConfiguration() {
 
 	console.log("[ResourcesLoad]:Loading SpecialRewardConfiguration");
 
-	var objectSpecialRewardConfiguration = {};
+	var objectSpecialRewardConfiguration = Object.create(null);
 
 	var fileSpecialRewardConfigurationXml;
 
@@ -1354,7 +1354,7 @@ function loadProfileProgressionConfig() {
 
 		/*
 	
-		objectProfileProgressionConfig = { class_unlock: { tutorial_passed: {} }, tutorial_passed: {} };
+		objectProfileProgressionConfig = { class_unlock: { tutorial_passed: Object.create(null) }, tutorial_passed: Object.create(null) };
 	
 		var attrEnabled = elementProfileProgressionConfig.attrs.enabled;
 		if (!attrEnabled) {
@@ -1420,7 +1420,7 @@ function loadProfileProgressionConfig() {
 function loadCustomRules() {
 	console.log("[ResourcesLoad]:Loading CustomRules");
 
-	var objectCustomRules = { scheduled_reward: {}, progression_reward: {}, consecutive_login_bonus: [], dynamic_items: {}, reward_multiplier: {}, mission_reward: {} };
+	var objectCustomRules = { scheduled_reward: Object.create(null), progression_reward: Object.create(null), consecutive_login_bonus: [], dynamic_items: Object.create(null), reward_multiplier: Object.create(null), mission_reward: Object.create(null) };
 
 	var fileCustomRulesXml;
 

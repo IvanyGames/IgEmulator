@@ -1,10 +1,12 @@
+const security = require('../../Security/security');
+const telemetrySeen = new Map();
 var ltx = require('ltx')
 var fs = require('fs')
 var scriptTools = require('../scripts/tools.js')
 
 var telemetryClassesArr = ["Rifleman", "Heavy", "Recon", "Medic", "Engineer"];
 
-exports.module = function (stanza) {
+function processTelemetry(stanza) {
 
 	var username = stanza.attrs.from.split("@")[0];
 
@@ -14,7 +16,20 @@ exports.module = function (stanza) {
 
 	var telem_recvd = ltx.parse(String(stanza).split("&lt;").join("<").split("&gt;").join(">").split(">\n").join(">").split(">    <").join("><").split(">   <").join("><").split(">  <").join("><").split("> <").join("><").split("><").join("><"));//Замена знаков
 
-	var cur_telemetry = telem_recvd.children[0].children[0];//Указатель на текущий telemetry_stream
+	security.assertTree(telem_recvd);
+    var cur_telemetry = telem_recvd.children[0].children[0];
+    const sessionId = cur_telemetry.attrs.session_id;
+    if (!security.safeKey(sessionId)) throw new Error('Invalid telemetry session');
+    if (!global.gamerooms.some(room => String(room.session.session_id) === sessionId && room.dedicatedServerJid === stanza.attrs.from)) return;
+    if (!global.sessions_data[sessionId] && Object.keys(global.sessions_data).length >= 1000) throw new Error('Telemetry session cap');
+    telemetrySeen.set(sessionId, Date.now());
+    const pending = [cur_telemetry];
+    while (pending.length) {
+        const node = pending.pop();
+        if (typeof node === 'string') continue;
+        if (node.attrs.character_class != null && !telemetryClassesArr.includes(node.attrs.character_class)) throw new Error('Invalid telemetry class');
+        pending.push(...node.children);
+    }//Указатель на текущий telemetry_stream
 
 	if (global.sessions_data[cur_telemetry.attrs.session_id] == null) {
 		global.sessions_data[cur_telemetry.attrs.session_id] = new ltx.Element("telemetry_stream");
@@ -31,7 +46,10 @@ exports.module = function (stanza) {
 	for (var cur_tf_key = 0; cur_tf_key < telem_ch.length; cur_tf_key++) {
 		var cur_tf = telem_ch[cur_tf_key];
 		if (cur_tf.attrs != null) {
-			var cur_key = telem_ch[cur_tf_key + 1].split("{1}[")[1].split("]")[0].split(",");
+			const format = telem_ch[cur_tf_key + 1];
+            if (typeof format !== 'string' || !/\{1\}\[-?\d+,-?\d+,-?\d+,-?\d+,-?\d+\]/.test(format)) throw new Error('Malformed telemetry tuple');
+            var cur_key = format.split("{1}[")[1].split("]")[0].split(",");
+            if (cur_key.length !== 5 || cur_key.some(key => !Number.isSafeInteger(Number(key)))) throw new Error('Invalid telemetry tuple');
 			var key_1 = Number(cur_key[0]);
 			var key_2 = Number(cur_key[1]);
 			var key_3 = Number(cur_key[2]);
@@ -109,7 +127,9 @@ exports.module = function (stanza) {
 		}
 	}
 
-	if (cur_telemetry.attrs.finalize == "1") {
+	security.assertTree(cur_session_data, 64, 50000);
+    if (Buffer.byteLength(String(cur_session_data)) > 2097152) throw new Error('Telemetry size cap');
+    if (cur_telemetry.attrs.finalize == "1") {
 		calculate_session_stats(cur_session_data, cur_telemetry.attrs.session_id);
 	}
 	////console.timeEnd("parse");
@@ -175,7 +195,7 @@ function inc_wpn_usage(users_data, user_id, wpn_name, inc_value, player_class) {
 					users_data[cur_user].wpn_usage[player_class][wpn_name] = inc_value;
 				}
 			} else {
-				users_data[cur_user].wpn_usage[player_class] = {};
+				users_data[cur_user].wpn_usage[player_class] = Object.create(null);
 				users_data[cur_user].wpn_usage[player_class][wpn_name] = inc_value;
 			}
 			break;
@@ -257,7 +277,7 @@ function calculate_session_stats(telemetry, session_id) {
 		}
 	}
 
-	var disconnected_players = {};//Обьект с ид и временем дисконннекта игроков
+	var disconnected_players = Object.create(null);//Обьект с ид и временем дисконннекта игроков
 	//Заполенение disconnected_players
 	var stats_session_timelines = stats_session.getChild("timelines");
 	var stats_session_timeline_disconnect = get_timeline_by_name(stats_session_timelines, "disconnect");
@@ -281,7 +301,7 @@ function calculate_session_stats(telemetry, session_id) {
 			}
 		}
 	}
-	var win_lose_draw_data = {};
+	var win_lose_draw_data = Object.create(null);
 	for (cur_profile in players.children) {
 		var cur_player = players.children[cur_profile];
 
@@ -601,3 +621,13 @@ function calculate_session_stats(telemetry, session_id) {
 
 	delete global.sessions_data[session_id];
 }
+exports.module = function (stanza) {
+    const time = Date.now();
+    for (const [id, seen] of telemetrySeen) if (time - seen > 600000 || !global.sessions_data[id]) { delete global.sessions_data[id]; telemetrySeen.delete(id); }
+    try { processTelemetry(stanza); }
+    catch (error) {
+        const id = stanza.children[0]?.children[0]?.attrs.session_id;
+        if (security.safeKey(id) && global.gamerooms.some(room => String(room.session.session_id) === id && room.dedicatedServerJid === stanza.attrs.from)) { delete global.sessions_data[id]; telemetrySeen.delete(id); }
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'});
+    }
+};

@@ -118,6 +118,9 @@ exports.module = function (stanza) {
     var setRestrictionDeadCanChat = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "dead_can_chat", setRoomType, dead_can_chat));
     var setRestrictionJoinInTheProcess = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "join_in_the_process", setRoomType, join_in_the_process));
     var setRestrictionMaxPlayers = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "max_players", setRoomType, max_players));
+    if (!Number.isSafeInteger(setRestrictionMaxPlayers) || setRestrictionMaxPlayers < 1 || setRestrictionMaxPlayers > 64) {
+        global.xmppClient.responseError(stanza, {type: 'continue', code: '8', custom_code: '1'}); return;
+    }
     var setRestrictionRoundLimit = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "round_limit", setRoomType, round_limit));
     var setRestrictionInventorySlot = Number(scriptGameroom.getGameModeRestrictionValue(missionGameModeToValidate, "inventory_slot", setRoomType, inventory_slot));
 
@@ -128,6 +131,13 @@ exports.module = function (stanza) {
 
     var classRestrictionObject = scriptGameroom.getNewClassRestrictionObject(setRestrictionClassRifleman, setRestrictionClassSniper, setRestrictionClassMedic, setRestrictionClassEngineer);
 
+    // Preserve the host; evict excess occupants through the normal cleanup path.
+    const excess = roomObject.core.players.filter(p => p.profile_id !== roomObject.room_master.master).slice(Math.max(0, setRestrictionMaxPlayers - 1));
+    for (const player of excess) {
+        const leave = {attrs: {from: player.online_id}};
+        global.xmppClient.request(player.online_id, new ltxElement('gameroom_on_kicked'));
+        require('./gameroom_leave').module(leave, false, true, 7);
+    }
     //Update CustomParams
     roomObject.custom_params.friendly_fire = setRestrictionFriendlyFire;
     roomObject.custom_params.enemy_outlines = setRestrictionEnemyOutlines;

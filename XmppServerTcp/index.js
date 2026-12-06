@@ -14,8 +14,14 @@ if (global.startupParams.config) {
 }
 
 global.config = require(configPath)
+if (global.config.authAllowAnyone || global.config.authByActiveTokenEnable) throw new Error('Unsafe authentication configuration');
+for (const listener of global.config.listenersClient) {
+    if (!['127.0.0.1', '::1'].includes(listener.host) && (!listener.tlsUse || !listener.tlsRequire)) throw new Error('Public client listeners require TLS');
+    if (listener.tlsUse && (!listener.tlsKey || !listener.tlsCert)) throw new Error('IG_TLS_KEY and IG_TLS_CERT are required');
+}
+for (const listener of global.config.listenersComponent) if (!['127.0.0.1', '::1'].includes(listener.host)) throw new Error('Components must bind to loopback');
 
-global.connectionsOnline = {};
+global.connectionsOnline = Object.create(null);
 
 var listenerComponents = require('./components.js');
 var listenerClients = require('./clients.js');

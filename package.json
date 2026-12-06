@@ -1,5 +1,9 @@
 {
+  "private": true,
+  "scripts": { "test": "node --test tests/*.test.cjs" },
+  "engines": { "node": ">=22" },
   "dependencies": {
+    "ltx": "2.10.0",
     "mongodb": "^4.11.0",
     "node-xmpp-component": "^2.0.9",
     "node-xmpp-client": "^3.2.0"

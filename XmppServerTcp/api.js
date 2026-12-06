@@ -1,100 +1,37 @@
-const net = require('net')
-
-global.clientTokens = {};
-
+const http = require('node:http');
+const net = require('node:net');
+const security = require('../Security/security');
+global.clientTokens = Object.create(null);
+const allowRequest = security.rateLimiter(120, 60000);
 exports.create = function () {
-	var host = global.config.api.host;
-	var port = global.config.api.port;
-	var allowedAddresses = global.config.api.allowedIps;
-
-	var server = net.createServer(function (socket) {
-		//console.log("[HttpApi]["+socket.remoteAddress+":"+socket.remotePort+"][Connect]");
-		socket.on('data', function (data) {
-			//console.log(data);
-			//console.time("t");
-			//console.log("[HttpApi]["+socket.remoteAddress+":"+socket.remotePort+"][Data]");
-			//Отделение заголовка от post и других данных
-			var sHeaderAndData = String(data).split("\r\n\r\n");
-			//Разделение заголовка на части
-			var sHeaderData = sHeaderAndData[0].split("\r\n");
-			//Разделение первой строки загловка через пробел
-			var UrlData = sHeaderData[0].split(" ");
-			//Деколировка url
-			UrlData[1] = decodeURIComponent(UrlData[1]);
-			//Отделение url от параметров запроса
-			var UrlAndAttrs = UrlData[1].split("?");
-			//Парсинг параметров запроса в json
-			var Attrs = {};
-			if (UrlAndAttrs[1] != null) {
-				var splitedAttrs = UrlAndAttrs[1].split("&");
-				for (var i = 0; i < splitedAttrs.length; i++) {
-					var sAttr = splitedAttrs[i].split("=");
-					if (sAttr.length == 2) {
-						Attrs[sAttr[0]] = sAttr[1];
-					}
-				}
-			}
-
-			var request = {
-				type: UrlData[0],
-				url: UrlAndAttrs[0],
-				attrs: Attrs,
-				socket: socket
-			}
-			onRequest(request);
-			//console.timeEnd("t");
-
-		})
-
-		socket.on('close', function () {
-			//console.log("[HttpApi]["+socket.remoteAddress+":"+socket.remotePort+"][Close]");
-		})
-
-		socket.on('error', function (err) {
-			//console.log("[HttpApi]["+socket.remoteAddress+":"+socket.remotePort+"][Error]");
-		});
-	});
-
-	server.on('error', function (err) {
-		console.log("[HttpApi][" + host + ":" + port + "][Error]");
-		throw err;
-	});
-
-	server.listen(port, host, function () {
-		console.log("[HttpApi][" + host + ":" + port + "][Listen]");
-	});
-}
-
-const httpCodes = {
-	"200": "OK",
-	"404": "Not Found",
-	"405": "Method Not Allowed"
-}
-
+ const config = global.config.api;
+ if (!['127.0.0.1', '::1'].includes(config.host)) throw new Error('API must bind to loopback');
+ if (typeof config.secret !== 'string' || Buffer.byteLength(config.secret) < 32) throw new Error('API secret required');
+ const server = http.createServer({maxHeaderSize: 8192, requestTimeout: 5000, headersTimeout: 5000}, (req, res) => {
+  const request = {response: res};
+  if (!allowRequest(req.socket.remoteAddress)) return sendResponse(request, 429, {code: 429});
+  if (!security.equalSecret(req.headers.authorization, 'Bearer ' + config.secret)) return sendResponse(request, 401, {code: 401});
+  if (req.url.length > 4096) return sendResponse(request, 400, {code: 400});
+  try {
+   const url = new URL(req.url, 'http://localhost');
+   const attrs = Object.create(null);
+   for (const [key, value] of url.searchParams) {
+    if (!security.safeKey(key) || security.hasOwn(attrs, key) || value.length > 2048) return sendResponse(request, 400, {code: 400});
+    attrs[key] = value;
+   }
+   onRequest(Object.assign(request, {type: req.method, url: url.pathname, attrs}));
+  } catch (error) { if (!res.headersSent) sendResponse(request, 400, {code: 400}); else res.destroy(); }
+ });
+ server.maxConnections = 128; server.keepAliveTimeout = 1000;
+ server.on('clientError', (_error, socket) => socket.destroy());
+ server.listen(config.port, config.host);
+ return server;
+};
 function sendResponse(request, code, data) {
-	//Определение текстового кода состояния
-	var textCode = "";
-	if (httpCodes[code] != null) {
-		textCode = httpCodes[code];
-	} else {
-		throw "[HttpApi]:Unsupported code " + code;//Если код состояния не найден в httpCodes
-	}
-
-	//Определиение типа данных
-	switch (typeof data) {
-		case "object":
-			data = JSON.stringify(data);//Парсинг json в текст
-			break;
-		case "string":
-			//Это и так строка,сдесь нечего не надо делать
-			break;
-		default:
-			throw "[HttpApi]:Unsupported data type " + typeof data;//Если тип переменной data не совпадает не с одним из switch
-	}
-
-	request.socket.write("HTTP/1.1 " + code + " " + textCode + "\r\nConnection: close\r\nContent-Length: " + Buffer.byteLength(data, 'utf8') + "\r\n\r\n" + data);
+ const body = typeof data === 'string' ? data : JSON.stringify(data);
+ request.response.writeHead(code, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Connection': 'close', 'Content-Length': Buffer.byteLength(body)});
+ request.response.end(body);
 }
-
 function onRequest(request) {
 	//console.log(request.attrs);
 	switch (request.type) {
@@ -125,7 +62,8 @@ function handlerSetToken(request) {
 	var requestId = Number(request.attrs.id);
 	var requestToken = request.attrs.token;
 	var requestTime = Number(request.attrs.time);
-	if (isNaN(requestId) == false && requestToken != null && isNaN(requestTime) == false) {
+	const ip = security.normalizeIp(request.attrs.ip);
+    if (Number.isSafeInteger(requestId) && requestId > 0 && typeof requestToken === 'string' && requestToken.length >= 32 && requestToken.length <= 256 && Number.isSafeInteger(requestTime) && requestTime > 0 && requestTime <= 120000 && net.isIP(ip) && (global.clientTokens[requestId] || Object.keys(global.clientTokens).length < 10000)) {
 
 		//Добавление error если есть аргументы для него
 		var requestErrorCode = Number(request.attrs.error_code);
@@ -142,7 +80,7 @@ function handlerSetToken(request) {
 			clearTimeout(global.clientTokens[requestId].timer);
 		}
 
-		global.clientTokens[requestId] = { password: requestToken, error: jsonError, timer: setTimeout(timerTokenExpiration, requestTime, requestId) };
+		global.clientTokens[requestId] = { password: requestToken, ip: ip, expiresAt: Date.now() + requestTime, error: jsonError, timer: setTimeout(timerTokenExpiration, requestTime, requestId) };
 
 		console.log("[ClientTokensSystem][" + requestId + "]:Token updated");
 
@@ -157,7 +95,7 @@ function handlerGetAccount(request) {
 	if (requestJid != null) {
 		var connectionInfo = global.connectionsOnline[requestJid];
 		if (connectionInfo != null && connectionInfo.isOnline == true) {
-			sendResponse(request, 200, { code: 0, username: connectionInfo.username, password: connectionInfo.password, active_token: connectionInfo.active_token });
+			sendResponse(request, 200, { code: 0, username: connectionInfo.username });
 		} else {
 			sendResponse(request, 200, { code: 1 });
 		}

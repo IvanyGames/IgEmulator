@@ -1,3 +1,7 @@
+const security = require('../Security/security');
+const crypto = require('node:crypto');
+const allowChat = security.rateLimiter(5, 1000);
+const allowTotal = security.rateLimiter(500, 1000, 1);
 const Component = require('node-xmpp-component')
 const ltx = require('ltx')
 var mongoClient = require("mongodb").MongoClient;
@@ -17,11 +21,12 @@ if (global.startupParams.config) {
 }
 
 const config = require(configPath);
+config.component.password = require('../Security/security').secret('IG_CONFERENCE_SECRET');
 
-var chats = {};
+var chats = Object.create(null);
 
 //Максимальное количество пользователей при котором возможна обмена presence сообщениями (Нужно для работы вкладки "Игроки в сети").Не рекомендуется ставить больше чем 200 т.к клиент не потдерживает больше,и это вызывает перегрузку prosody.
-var presence_max_users = 1000;
+var presence_max_users = 200;
 
 function loadDb() {
 
@@ -103,77 +108,96 @@ function connect_to_prosody() {
 	const options_component = config.component;
 
 	var component = new Component(options_component)
-	component.on('stanza', function (stanza) {
-		//console.log(stanza+"\n");
-		var chat_id = stanza.attrs.to.split('@')[0];
-		var users_count = 0;
-		for (user in chats[chat_id]) {
-			users_count++;
-		}
-		if (stanza.name == "presence") {
-			if (stanza.attrs.type == null) {
-				var username = stanza.attrs.from.split('@')[0];
-				global.db.warface.profiles.findOne({ username: username }, { projection: { "nick": 1 } }, function (err, profile_db) {
-					if (profile_db != null) {
-						if (chats[chat_id] == null || chats[chat_id][stanza.attrs.from] == null) {
-							if (chats[chat_id] == null) {
-								chats[chat_id] = {};
-							}
-							chats[chat_id][stanza.attrs.from] = profile_db.nick;
-							if (users_count <= presence_max_users) {
-								for (user in chats[chat_id]) {
-									var p_to_send = new ltx.Element('presence', { "to": user, "from": chat_id + "@" + config.component.jid + "/" + profile_db.nick }); p_to_send.c("priority").t("0"); p_to_send.c("c", { ver: "0RyJmsC2EQAjYmYlhkMGaVEgE/8=", hash: "sha-1", node: "http://camaya.net/gloox", xmlns: "http://jabber.org/protocol/caps" }); p_to_send.c("x", { xmlns: "http://jabber.org/protocol/muc#user" }).c("item", { jid: stanza.attrs.from, affiliation: "node", role: "none" }); component.send(p_to_send);
-									var p_to_send1 = new ltx.Element('presence', { "to": stanza.attrs.from, "from": chat_id + "@" + config.component.jid + "/" + chats[chat_id][user] }); p_to_send1.c("priority").t("0"); p_to_send1.c("c", { ver: "0RyJmsC2EQAjYmYlhkMGaVEgE/8=", hash: "sha-1", node: "http://camaya.net/gloox", xmlns: "http://jabber.org/protocol/caps" }); p_to_send1.c("x", { xmlns: "http://jabber.org/protocol/muc#user" }).c("item", { jid: user, affiliation: "node", role: "none" }); component.send(p_to_send1);
-								}
-							}
-							//console.log(`[${chat_id}][${stanza.attrs.from}][${profile_db.nick}][Joined]`);
-						}
-					} else {
-						//console.log(`[${chat_id}][${stanza.attrs.from}][Not found in db]`);
-					}
-				});
-			} else if (stanza.attrs.type == "unavailable") {
-				if (chats[chat_id] != null && chats[chat_id][stanza.attrs.from] != null) {
-					var name = chats[chat_id][stanza.attrs.from];
-					delete chats[chat_id][stanza.attrs.from];
-					var users_count_ch = 0;
-					for (user in chats[chat_id]) {
-						if (users_count <= presence_max_users) {
-							var p_to_send = new ltx.Element('presence', { "to": user, "from": chat_id + "@" + config.component.jid + "/" + name, type: "unavailable" }); p_to_send.c("x", { xmlns: "http://jabber.org/protocol/muc#user" }).c("item", { jid: stanza.attrs.from, affiliation: "node", role: "none" }); p_to_send.c("status", { code: "110" }); component.send(p_to_send);
-						}
-						users_count_ch++;
-					}
-					if (users_count_ch == 0) {
-						delete chats[chat_id];
-					}
-					//console.log(`[${chat_id}][${stanza.attrs.from}][${name}][Leaved]`);
-				}
-			}
-		} else if (stanza.name == "message" && stanza.attrs.type == "groupchat" && stanza.children[0] != null && stanza.children[0].name == "body") {
-			var message = stanza.children[0].getText();
-			if (chats[chat_id] != null && chats[chat_id][stanza.attrs.from] != null && message != null) {
-				var name = chats[chat_id][stanza.attrs.from];
-				//console.log(`[${chat_id}][${name}][message]:${message}`);	
-				for (user in chats[chat_id]) {
-					var p_to_send = new ltx.Element('message', { "to": user, "from": chat_id + "@" + config.component.jid + "/" + name, type: "groupchat" }); p_to_send.c("body").t(message); component.send(p_to_send);
-				}
-			}
-		} else if (stanza.name == "iq" && stanza.attrs["xmlns:stream"] == "http://etherx.jabber.org/streams" && stanza.children[0] != null && stanza.children[0].name == "query") {
-			var query = stanza.children[0];
-			if (query.attrs.xmlns == "http://jabber.org/protocol/disco#items") {
-				if (chats[chat_id] != null) {
-					var p_to_send = new ltx.Element('iq', { "to": stanza.attrs.from, "from": chat_id + "@" + config.component.jid, type: "result", id: stanza.attrs.id });
-					var query_c = p_to_send.c("query", { xmlns: "http://jabber.org/protocol/disco#items" });
-					for (user in chats[chat_id]) {
-						query_c.c("item", { jid: chat_id + "@" + config.component.jid + "/" + chats[chat_id][user], name: chats[chat_id][user] });
-					}
-					component.send(p_to_send);
-				}
-			}
-		} else if (stanza.name == "iq" && stanza.attrs.type == "get" && stanza.children[0] != null && stanza.children[0].name == "ping" && stanza.children[0].attrs.xmlns == "urn:xmpp:ping") {
-			component.send(new ltx.Element('iq', { "to": stanza.attrs.from, type: "result", id: stanza.attrs.id }));
-		}
-	})
+
+    const pending = new Map();
+    function authorize(stanza, room) {
+        const members = Object.keys(chats[room] || {});
+        if (room.startsWith('clan.')) {
+            return new Promise(resolve => {
+                const timer = setTimeout(() => resolve(null), 3000);
+                const ids = [...new Set(members.concat(stanza.attrs.from))];
+                const usernames = ids.map(jid => jid.split('@')[0]);
+                global.db.warface.profiles.find({username: {$in: usernames}}, {projection: {username: 1, clan_name: 1}}).limit(201).toArray((error, profiles) => {
+                    clearTimeout(timer);
+                    if (error || !profiles) return resolve(null);
+                    const permitted = new Set(profiles.filter(p => p.clan_name && room === 'clan.' + Buffer.from(p.clan_name, 'utf8').toString('hex')).map(p => p.username));
+                    resolve({allowed: permitted.has(stanza.attrs.from.split('@')[0]), members: members.filter(jid => permitted.has(jid.split('@')[0]))});
+                });
+            });
+        }
+        const resource = room.split('.')[1];
+        const domain = config.component.jid.replace(/^conference\./, '');
+        const backend = 'masterserver@' + domain + '/' + resource;
+        if (pending.size >= 2048) return Promise.resolve(null);
+        return new Promise(resolve => {
+            const id = 'chat-' + crypto.randomBytes(16).toString('hex');
+            const timer = setTimeout(() => { pending.delete(id); resolve(null); }, 3000);
+            pending.set(id, {backend, resolve, timer});
+            const iq = new ltx.Element('iq', {type: 'get', from: config.component.jid, to: backend, id, xmlns: 'jabber:client'});
+            const query = iq.c('query', {xmlns: 'urn:cryonline:k01'}).c('conference_authorize', {room, jid: stanza.attrs.from});
+            for (const jid of members) query.c('member', {jid});
+            component.send(iq);
+        });
+    }
+    component.on('stanza', stanza => { handle(stanza).catch(error => console.error('[Conference] rejected:', error.name)); });
+    async function handle(stanza) {
+        security.assertTree(stanza);
+        const waiting = pending.get(stanza.attrs.id);
+        if (stanza.name === 'iq' && stanza.attrs.type === 'result' && waiting && stanza.attrs.from === waiting.backend) {
+            const query = stanza.getChild('query');
+            const result = query && query.getChild('conference_authorize');
+            clearTimeout(waiting.timer); pending.delete(stanza.attrs.id);
+            waiting.resolve(result ? {allowed: result.attrs.allowed === '1', members: result.getChildren('member').map(m => m.attrs.jid)} : null);
+            return;
+        }
+        if (stanza.name === 'iq' && stanza.getChild('ping') && stanza.attrs.type === 'get') {
+            component.send(new ltx.Element('iq', {from: config.component.jid, to: stanza.attrs.from, type: 'result', id: stanza.attrs.id})); return;
+        }
+        const from = stanza.attrs.from, to = stanza.attrs.to;
+        const domain = config.component.jid.replace(/^conference\./, '');
+        if (typeof from !== 'string' || !new RegExp('^[A-Za-z0-9_-]+@' + domain.replace(/\./g, '\\.') + '/GameClient$').test(from) || typeof to !== 'string' || to.split('@')[1]?.split('/')[0] !== config.component.jid) return;
+        const room = to.split('@')[0];
+        if (!/^(?:global\.[A-Za-z0-9_-]{1,64}|room\.[A-Za-z0-9_-]{1,64}\.[0-9]+(?:\.[0-9]+)?|clan\.[a-f0-9]{2,128})$/.test(room) || !allowChat(from) || !allowTotal('total')) return;
+        const permission = await authorize(stanza, room);
+        if (!permission) return;
+        if (chats[room]) for (const jid of Object.keys(chats[room])) if (!permission.members.includes(jid)) delete chats[room][jid];
+        if (stanza.name === 'presence' && stanza.attrs.type === 'unavailable') {
+            if (chats[room]) {
+                const nick = chats[room][from]; delete chats[room][from];
+                if (nick) for (const jid of Object.keys(chats[room])) component.send(new ltx.Element('presence', {to: jid, from: room + '@' + config.component.jid + '/' + nick, type: 'unavailable'}));
+                if (!Object.keys(chats[room]).length) delete chats[room];
+            }
+            return;
+        }
+        if (!permission.allowed) { if (chats[room]) delete chats[room][from]; return; }
+        if (stanza.name === 'presence' && !stanza.attrs.type) {
+            if (!chats[room] && Object.keys(chats).length >= 1000) return;
+            if (chats[room] && (chats[room][from] || Object.keys(chats[room]).length >= 200)) return;
+            const profile = await new Promise(resolve => global.db.warface.profiles.findOne({username: from.split('@')[0]}, {projection: {nick: 1}}, (err, doc) => resolve(err ? null : doc)));
+            if (!profile) return;
+            // Recheck the cap after the asynchronous database operation.
+            if (!chats[room]) { if (Object.keys(chats).length >= 1000) return; chats[room] = Object.create(null); }
+            if (chats[room][from] || Object.keys(chats[room]).length >= 200) return;
+            chats[room][from] = profile.nick;
+            for (const [jid, nick] of Object.entries(chats[room])) {
+                const presence = new ltx.Element('presence', {to: jid, from: room + '@' + config.component.jid + '/' + profile.nick});
+                presence.c('x', {xmlns: 'http://jabber.org/protocol/muc#user'}).c('item', {affiliation: 'member', role: 'participant'}); component.send(presence);
+                if (jid !== from) {
+                    const other = new ltx.Element('presence', {to: from, from: room + '@' + config.component.jid + '/' + nick});
+                    other.c('x', {xmlns: 'http://jabber.org/protocol/muc#user'}).c('item', {affiliation: 'member', role: 'participant'}); component.send(other);
+                }
+            }
+        } else if (stanza.name === 'message' && stanza.attrs.type === 'groupchat' && chats[room]?.[from]) {
+            const body = stanza.getChild('body'); const text = body && body.getText();
+            if (!text || Buffer.byteLength(text) > 2048) return;
+            for (const jid of Object.keys(chats[room])) {
+                const message = new ltx.Element('message', {to: jid, from: room + '@' + config.component.jid + '/' + chats[room][from], type: 'groupchat'});
+                message.c('body').t(text); component.send(message);
+            }
+        }
+        if (chats[room] && Object.keys(chats[room]).length === 0) delete chats[room];
+    }
+
 	component.on('online', function () {
 		console.log('[' + options_component.jid + ']:Online')
 	})

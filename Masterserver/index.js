@@ -19,6 +19,7 @@ if (global.startupParams.config) {
 }
 
 global.config = require(configPath);
+global.config.masterserver.password = require('../Security/security').secret('IG_MASTER_PASSWORD');
 
 var scriptResources = require('./scripts/resources.js');
 var scriptXmpp = require('./scripts/xmpp.js')
@@ -26,7 +27,7 @@ var scriptCache = require('./scripts/cache.js');
 var scriptTimers = require('./scripts/timers.js');
 
 function initGlobalVars() {
-	global.users = { jid: {}, _id: {} };
+	global.users = { jid: Object.create(null), _id: Object.create(null) };
 
 	global.gamerooms = [];
 	global.roomId = 1;
@@ -38,7 +39,7 @@ function initGlobalVars() {
 	global.dedicatedServersObject = {};
 	global.sessionId = 1;
 
-	global.sessions_data = {};
+	global.sessions_data = Object.create(null);
 }
 initGlobalVars();
 

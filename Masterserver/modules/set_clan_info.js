@@ -15,6 +15,7 @@ exports.module = function (stanza) {
     if (description.length > 2000) {
         //console.log("[" + stanza.attrs.from + "][SetClanInfo]:Clan description too big");
         global.xmppClient.responseError(stanza, { type: 'continue', code: '8', custom_code: '1' });
+        return;
     }
 
     description = stringToBase64(description);

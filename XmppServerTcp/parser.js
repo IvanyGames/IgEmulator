@@ -1,11 +1,14 @@
+const security = require('../Security/security');
 var Element = require('./element.js');
 
 module.exports = function () {
     
+    var failed = false, depth = 0, quote = '';
+    this.fail = function (code) { if (!failed) { failed = true; delete this.element; this.onError(code); } };
     var parserState = 0;
     var parserTextData = "";
     var parserElementName = "";
-    var parserElementAttributes = {};
+    var parserElementAttributes = Object.create(null);
     var parserElementType = 0;
     var parserElementAttributeName = "";
     var parserElementAttributeValue = "";
@@ -22,8 +25,10 @@ module.exports = function () {
 		//console.log(attrs);
 
 		if (!this.element && (name === 'stream:stream')) {
+            parserQuerySize = 0;
 			this.onStreamStart(name, attrs);
 		} else {
+            if (++depth > 64 || !security.safeKey(name)) return this.fail(2);
 			if (!this.element) {
 				this.element = new Element(name, attrs)
 			} else {
@@ -40,6 +45,7 @@ module.exports = function () {
 		if (!this.element && (name === 'stream:stream')) {
 			this.onStreamEnd();
 		} else if (this.element && (name === this.element.name)) {
+            depth--;
 			if (this.element.parent) {
 				this.element = this.element.parent
 			} else {
@@ -48,7 +54,7 @@ module.exports = function () {
 				delete this.element
 			}
 		} else {
-			this.onError(1);
+			this.fail(1);
 		}
 	}
 
@@ -64,9 +70,10 @@ module.exports = function () {
         data = data.toString();
 
         for (var i = 0; i < data.length; i++) {
+            if (failed) return;
 
             if(parserQuerySize >= 65536){
-                this.onError(2);
+                this.fail(2);
                 return;
             }
 
@@ -120,7 +127,7 @@ module.exports = function () {
 
                     parserElementType = 0;
                     parserElementName = "";
-                    parserElementAttributes = {};
+                    parserElementAttributes = Object.create(null);
                     parserState = 0;
                     continue;
 
@@ -145,13 +152,15 @@ module.exports = function () {
             } else if (parserState == 3) {
 
                 if (parserChar == "'" || parserChar == '"') {
+                    quote = parserChar;
                     parserState = 4;
                     continue;
                 }
 
             } else if (parserState == 4) {
 
-                if (parserChar == "'" || parserChar == '"') {
+                if (parserChar === quote) {
+                    if (!security.safeKey(parserElementAttributeName) || security.hasOwn(parserElementAttributes, parserElementAttributeName)) return this.fail(1);
                     parserElementAttributes[parserElementAttributeName] = parserElementAttributeValue;
                     parserElementAttributeName = "";
                     parserElementAttributeValue = "";

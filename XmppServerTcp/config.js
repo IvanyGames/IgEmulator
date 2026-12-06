@@ -1,3 +1,4 @@
+const security = require('../Security/security');
 module.exports = {
 	"listenersClient": [{
 		"host": "127.0.0.1",
@@ -7,7 +8,7 @@ module.exports = {
 		"tlsRequire": false,
 		"tlsKey": null,
 		"tlsCert": null,
-		"socketSpeedLimit": -1
+		"socketSpeedLimit": 262144
 	},
 	{
 		"host": "0.0.0.0",
@@ -15,9 +16,9 @@ module.exports = {
 		"domain": "warface",
 		"tlsUse": true,
 		"tlsRequire": true,
-		"tlsKey": "./cert.key",
-		"tlsCert": "./cert.crt",
-		"socketSpeedLimit": -1
+		"tlsKey": process.env.IG_TLS_KEY,
+		"tlsCert": process.env.IG_TLS_CERT,
+		"socketSpeedLimit": 262144
 	}
 	],
 	"listenersComponent": [{
@@ -38,15 +39,18 @@ module.exports = {
 	"authByActiveTokenEnable": false,
 
 	"localAccounts": {
-		"masterserver": { "password": "W8o9YQ7ED5rtsowPlwuoAmJcCVjcqc8B", "allowBindCustomResource": true, "admin": true, "allowAuthorizationFromListenersId": [0] },
-		"dedicated": { "password": "iTDki2ww7XaqtmqYl3maju6rxWMrVrHR", "allowBindCustomResource": true, "admin": false, "allowAuthorizationFromListenersId": [0] }
+		"masterserver": { "password": security.secret('IG_MASTER_PASSWORD'), "allowBindCustomResource": true, "admin": true, "allowAuthorizationFromListenersId": [0] },
+		"dedicated": { "password": security.secret('IG_DEDICATED_PASSWORD'), "allowBindCustomResource": true, "admin": false, "allowAuthorizationFromListenersId": [0] }
 	},
 	"componentsInfo": {
-		"wfc.warface": "yrb8fFNeJMdCFkYV0qUi5jWclFedJVJp",
-		"conference.warface": "Me1YRtd5E7NXT8CKiY7jT5cwg7DgOu3x",
+		"wfc.warface": security.secret('IG_WFC_SECRET'),
+		"conference.warface": security.secret('IG_CONFERENCE_SECRET'),
 	},
 	"api": {
 		"host": "127.0.0.1",
-		"port": 8081
+		"port": 8081,
+        "secret": security.secret("IG_API_SECRET")
 	}
 };
+module.exports.localAccounts = Object.assign(Object.create(null), module.exports.localAccounts);
+module.exports.componentsInfo = Object.assign(Object.create(null), module.exports.componentsInfo);

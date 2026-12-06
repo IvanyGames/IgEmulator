@@ -11,13 +11,16 @@ exports.module = function (stanza) {
 
     var new_status = Number(stanza.children[0].children[0].attrs.new_status);
 
-    if (Number.isNaN(new_status) || new_status < 0) {
+    if (!Number.isSafeInteger(new_status) || new_status < 0 || new_status > 255) {
         //console.log("["+stanza.attrs.from+"][PlayerStatus]:Incorrect status");
         return;
     }
 
+    if ((new_status === 33 || new_status === 37) && (!profileObject.room_object || profileObject.room_object.session.status !== 2 || profileObject.room_player_object?.joinedSession !== profileObject.room_object.session.session_id)) return;
+
     global.db.warface.profiles.findOneAndUpdate({ username: profileObject.username }, { $set: { status: new_status } }, { projection: { "_id": 1 } }, function (errUpdate, resultUpdate) {
 
+        if (errUpdate || !resultUpdate?.lastErrorObject?.updatedExisting) return;
         var profileObject = global.users.jid[stanza.attrs.from];
 
         if (!profileObject) {

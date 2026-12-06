@@ -391,8 +391,6 @@ exports.getNewPlayerMissionAccessTokens = function (profileItemsArr) {
 
 exports.getCanStart = function (roomObject) {
 
-    return 1;
-
     if (global.startupParams.channel == "pve") {
         return 1;
     }

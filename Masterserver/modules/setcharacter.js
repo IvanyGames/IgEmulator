@@ -16,7 +16,7 @@ exports.module = function (stanza) {
 	var fatness = Number(stanza.children[0].children[0].attrs.fatness);
 	var current_class = Number(stanza.children[0].children[0].attrs.current_class);
 
-	if (Number.isNaN(height) || (gender != "male" && gender != "famale") || Number.isNaN(fatness) || profileObject.classes_unlocked.indexOf(current_class) == -1) {
+	if (!Number.isFinite(height) || height < 0.5 || height > 2 || (gender != "male" && gender != "famale") || !Number.isFinite(fatness) || fatness < 0 || fatness > 1 || profileObject.classes_unlocked.indexOf(current_class) == -1) {
 		//console.log("["+stanza.attrs.from+"][SetСharacter]:Incorrect paket");
 		global.xmppClient.responseError(stanza, { type: 'continue', code: "8", custom_code: "2" });
 		return;
@@ -37,17 +37,17 @@ exports.module = function (stanza) {
 		}
 
 		var itemAttachedTo = itemInfo.attached_to;
-		if (itemAttachedTo == null || itemAttachedTo.length > 128) {
+		if (itemAttachedTo == null || !/^[0-9]{1,16}$/.test(itemAttachedTo) || (itemAttachedTo !== "0" && !profileObject.items.some(item => item.id === Number(itemAttachedTo)))) {
 			continue;
 		}
 
 		var itemSlot = Number(itemInfo.slot);
-		if (Number.isNaN(itemSlot)) {
+		if (!Number.isSafeInteger(itemSlot) || itemSlot < 0 || itemSlot > 0x7fffffff || scriptTools.getItemSlotArr(itemSlot).some(slot => slot !== 0 && !Object.values(global.resources.defaultSlots).some(def => def.id === slot))) {
 			continue;
 		}
 
 		var itemConfig = itemInfo.config;
-		if (itemConfig == null || itemConfig.length > 128) {
+		if (itemConfig == null || itemConfig.length > 128 || (itemConfig !== "" && !/^dm=[0-9]+;material=[A-Za-z0-9_-]+$/.test(itemConfig))) {
 			continue;
 		}
 
